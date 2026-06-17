@@ -1,0 +1,3355 @@
+// app/AddMerchant.js - Complete with Backend API Integration
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  View, Text, StyleSheet, ScrollView, TextInput, Pressable,
+  Alert, KeyboardAvoidingView, Platform, Modal, ActivityIndicator
+} from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView } from 'expo-blur';
+import Navbar from '../components/Navbar';
+import BottomNavbar from '../components/BottomNavbar';
+import { useTheme } from '../constants/ThemeContext';
+import FaceMatch from '../components/FaceMatch';
+import { useLoading } from '../constants/LoadingContext';
+import CustomDatePicker from '../components/CustomDatePicker';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
+import ConnectionApi from '../services/ConnectionApi';
+
+// Import modular components
+import PreValidationStep from '../components/AddMerchant/PreValidation/PreValidationStep';
+import Step1_AccountInfo from '../components/AddMerchant/MainSteps/Step1_AccountInfo';
+import Step2_RegisteredAddress from '../components/AddMerchant/MainSteps/Step2_RegisteredAddress';
+import Step3_BusinessAddress from '../components/AddMerchant/MainSteps/Step3_BusinessAddress';
+import Step4_BankInfo from '../components/AddMerchant/MainSteps/Step4_BankInfo';
+import Step5_IntroducerInfo from '../components/AddMerchant/MainSteps/Step5_IntroducerInfo';
+import Step6_NomineeInfo from '../components/AddMerchant/MainSteps/Step6_NomineeInfo';
+import Step7_PersonalInfo from '../components/AddMerchant/MainSteps/Step7_PersonalInfo';
+import Step8_PresentAddress from '../components/AddMerchant/MainSteps/Step8_PresentAddress';
+import Step9_PermanentAddress from '../components/AddMerchant/MainSteps/Step9_PermanentAddress';
+import Step10_Identification from '../components/AddMerchant/MainSteps/Step10_Identification';
+import Step11_Documents from '../components/AddMerchant/MainSteps/Step11_Documents';
+import Step12_MerchantConfig from '../components/AddMerchant/MainSteps/Step12_MerchantConfig';
+import Step13_Summary from '../components/AddMerchant/MainSteps/Step13_Summary';
+
+export default function AddMerchant() {
+  const router = useRouter();
+  const params = useLocalSearchParams();
+  const { theme, isDarkMode } = useTheme();
+  const { showLoading, hideLoading } = useLoading();
+  
+  console.log('========================================');
+  console.log('🚀 AddMerchant Component Mounted');
+  console.log('   Params:', params);
+  console.log('========================================');
+  
+  // Refs for auto-scroll
+  const stepsScrollRef = useRef(null);
+  const stepRefs = useRef({});
+  
+  // Application ID from backend
+  const [applicationId, setApplicationId] = useState(null);
+  const [isLoadingApp, setIsLoadingApp] = useState(false);
+  
+  // Helper function to safely get color string from theme
+  const getColor = (colorValue) => {
+    if (!colorValue) return '#000000';
+    if (typeof colorValue === 'string') return colorValue;
+    if (typeof colorValue === 'object') {
+      return colorValue.default || colorValue.light || colorValue.dark || '#000000';
+    }
+    return '#000000';
+  };
+  
+  // Get color values
+  const primaryColor = getColor(theme.primary);
+  const primaryDarkColor = getColor(theme.primaryDark);
+  const backgroundColor = getColor(theme.background);
+  const textColor = getColor(theme.text);
+  const textSecondaryColor = getColor(theme.textSecondary);
+  const borderColor = getColor(theme.border);
+  const inputBgColor = getColor(theme.inputBg);
+  const cardColor = getColor(theme.card);
+  const backgroundSecondaryColor = getColor(theme.backgroundSecondary);
+  
+  console.log('🎨 Theme loaded - Primary:', primaryColor);
+  
+  // Step Management
+  const [currentMainStep, setCurrentMainStep] = useState(1);
+  const [isPreValidationComplete, setIsPreValidationComplete] = useState(false);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  
+  // Validation Flags
+  const [isWalletValid, setIsWalletValid] = useState(false);
+  const [enteredNid, setEnteredNid] = useState('');
+  const [nidFrontImage, setNidFrontImage] = useState(null);
+  const [nidBackImage, setNidBackImage] = useState(null);
+  const [isNidValid, setIsNidValid] = useState(false);
+  const [isFaceMatchDone, setIsFaceMatchDone] = useState(false);
+  const [profilePhoto, setProfilePhoto] = useState(null);
+  const [isProfilePhotoTaken, setIsProfilePhotoTaken] = useState(false);
+  
+  // UI State
+  const [showFaceMatch, setShowFaceMatch] = useState(false);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [datePickerField, setDatePickerField] = useState('');
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [dropdownOptions, setDropdownOptions] = useState([]);
+  const [dropdownTarget, setDropdownTarget] = useState('');
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  
+  // Bank Accounts List
+  const [bankAccounts, setBankAccounts] = useState([]);
+  const [currentBankAccount, setCurrentBankAccount] = useState({
+    bankName: '', bankDistrict: '', branchName: '', routingNo: '', accountNo: '', accountName: ''
+  });
+  
+  // Nominees List
+  const [nominees, setNominees] = useState([]);
+  const [currentNominee, setCurrentNominee] = useState({
+    name: '', address: '', relation: '', percentage: ''
+  });
+  
+  // Documents List
+  const [selectedDocType, setSelectedDocType] = useState('');
+  const [uploadedDocs, setUploadedDocs] = useState([]);
+  
+  // Form Data
+  const [formData, setFormData] = useState({
+    merchantTransactionName: '', merchantDisplayNameEn: '', merchantDisplayNameBn: '',
+    organizationType: '', tradeLicenseNo: '', tradeLicenseIssuer: '', tradeLicenseExpiryDate: '',
+    organizationTin: '', vatRegistrationNo: '', businessTypeDetails: '',
+    registeredAddress: '', registeredDivision: '', registeredDistrict: '', registeredThana: '', registeredPostCode: '',
+    sameAsRegisteredAddress: false,
+    officeAddress: '', officeDivision: '', officeDistrict: '', officeThana: '', officePostCode: '',
+    applicantName: '', applicantNameBn: '', relationship: '', relationshipOther: '',
+    fatherName: '', fatherNameBn: '', motherName: '', motherNameBn: '', spouseName: '', spouseNameBn: '',
+    nationality: '', gender: '', occupation: '',
+    emergencyContact: '', emergencyMno: '', email: '', incomeSource: '', incomeSourceOther: '', residentStatus: '',
+    presentAddress: '', presentDivision: '', presentDistrict: '', presentThana: '', presentPostCode: '',
+    sameAsPresentAddress: false,
+    permanentAddress: '', permanentDivision: '', permanentDistrict: '', permanentThana: '', permanentPostCode: '',
+    idType: '', idNumber: '', idValidityDate: '', tinNumber: '',
+    merchantType: '', merchantAggregator: '', merchantCategory: '',
+    introducerName: '', introducerAccountNo: '', introducerAgencyName: '',
+    walletNumber: '', dateOfBirth: '', nidNumber: '', mno: '',
+    nidFrontImage: null, nidBackImage: null, faceImages: [], profilePhoto: null,
+    merchantBusinessCategory: '', categoryCode: '', shopName: '', selectedPaymentServices: [], selectedSettlements: [], showBankSettlement: false,
+    settlementRate: '', settlementPeriod: '', settlementRange: '', settlementHour: '', settlementMinute: '', autoSettlementBank: '',
+    showAutoSettlement: false
+  });
+  
+  const updateForm = (key, value) => {
+    console.log(`📝 [${new Date().toISOString()}] Updating form field: ${key} =`, value);
+    setFormData(prev => ({ ...prev, [key]: value }));
+  };
+  
+  // Document Functions
+  const updateDocType = (docId, docType) => {
+    console.log(`📄 Updating document type - ID: ${docId}, Type: ${docType}`);
+    setUploadedDocs(prev => prev.map(doc => doc.id === docId ? { ...doc, type: docType } : doc));
+  };
+  
+  const removeDocument = (docId) => {
+    console.log(`🗑️ Removing document - ID: ${docId}`);
+    setUploadedDocs(prev => prev.filter(doc => doc.id !== docId));
+  };
+  
+  const showGenericDropdown = (options, targetFieldOrCallback) => {
+    console.log('📋 Opening dropdown with', options.length, 'options');
+    
+    if (typeof targetFieldOrCallback === 'function') {
+      setDropdownOptions(options);
+      setDropdownTarget('__callback__');
+      window._dropdownCallback = targetFieldOrCallback;
+      setSearchQuery('');
+      setShowDropdown(true);
+    } else {
+      setDropdownOptions(options);
+      setDropdownTarget(targetFieldOrCallback);
+      setSearchQuery('');
+      setShowDropdown(true);
+    }
+  };
+  
+  // ============ BACKEND API INTEGRATION ============
+  
+  // Initialize application (create draft or load existing)
+  useEffect(() => {
+    initializeApplication();
+  }, []);
+  
+  const initializeApplication = async () => {
+    const draftId = params.draftId;
+    console.log('========================================');
+    console.log('🏗️ INITIALIZING APPLICATION');
+    console.log('   Draft ID from params:', draftId);
+    console.log('========================================');
+    
+    setIsLoadingApp(true);
+    
+    try {
+      if (draftId) {
+        // Load existing application from backend
+        console.log('📥 Loading existing application:', draftId);
+        const result = await ConnectionApi.getApplicationById(draftId);
+        
+        if (result.success && result.data) {
+          console.log('✅ Application loaded successfully');
+          console.log('   Application ID:', result.data.application_id);
+          console.log('   Status:', result.data.status);
+          console.log('   Created at:', result.data.created_at);
+          
+          setApplicationId(result.data.application_id);
+          restoreFormDataFromBackend(result.data);
+        } else {
+          console.log('❌ Failed to load application:', result.message);
+          Alert.alert('Error', 'Failed to load application. Please try again.');
+          router.back();
+        }
+      } else {
+        // Create new draft application
+        console.log('📝 Creating new draft application...');
+        const result = await ConnectionApi.createDraft();
+        
+        if (result.success && result.data) {
+          console.log('✅ Draft created successfully');
+          console.log('   Application ID:', result.data.application_id);
+          setApplicationId(result.data.application_id);
+        } else {
+          console.log('❌ Failed to create draft:', result.message);
+          Alert.alert('Error', 'Failed to create application. Please try again.');
+        }
+      }
+    } catch (error) {
+      console.error('❌ Initialization error:', error);
+      Alert.alert('Error', 'Failed to initialize application');
+    } finally {
+      setIsLoadingApp(false);
+    }
+  };
+  
+  // Restore form data from backend response
+  const restoreFormDataFromBackend = (app) => {
+    console.log('🔄 Restoring form data from backend...');
+    
+    // Pre-validation data
+    if (app.wallet_number) updateForm('walletNumber', app.wallet_number);
+    if (app.mno) updateForm('mno', app.mno);
+    if (app.nid_number) updateForm('nidNumber', app.nid_number);
+    if (app.date_of_birth) updateForm('dateOfBirth', app.date_of_birth);
+    if (app.face_match_score) updateForm('faceMatchPercentage', app.face_match_score);
+    if (app.is_face_match_done) setIsFaceMatchDone(app.is_face_match_done);
+    
+    // File URLs
+    if (app.nid_front_url) setNidFrontImage(app.nid_front_url);
+    if (app.nid_back_url) setNidBackImage(app.nid_back_url);
+    if (app.profile_photo_url) setProfilePhoto(app.profile_photo_url);
+    
+    // Account Information
+    if (app.merchant_transaction_name) updateForm('merchantTransactionName', app.merchant_transaction_name);
+    if (app.merchant_display_name_en) updateForm('merchantDisplayNameEn', app.merchant_display_name_en);
+    if (app.merchant_display_name_bn) updateForm('merchantDisplayNameBn', app.merchant_display_name_bn);
+    if (app.organization_type) updateForm('organizationType', app.organization_type);
+    if (app.trade_license_no) updateForm('tradeLicenseNo', app.trade_license_no);
+    if (app.trade_license_issuer) updateForm('tradeLicenseIssuer', app.trade_license_issuer);
+    if (app.trade_license_expiry_date) updateForm('tradeLicenseExpiryDate', app.trade_license_expiry_date);
+    if (app.organization_tin) updateForm('organizationTin', app.organization_tin);
+    if (app.vat_registration_no) updateForm('vatRegistrationNo', app.vat_registration_no);
+    if (app.business_type_details) updateForm('businessTypeDetails', app.business_type_details);
+    
+    // Addresses
+    if (app.registered_address) {
+      updateForm('registeredAddress', app.registered_address.address || '');
+      updateForm('registeredDivision', app.registered_address.division || '');
+      updateForm('registeredDistrict', app.registered_address.district || '');
+      updateForm('registeredThana', app.registered_address.thana || '');
+      updateForm('registeredPostCode', app.registered_address.post_code || '');
+    }
+    
+    // Bank Accounts
+    if (app.bank_accounts && app.bank_accounts.length > 0) {
+      setBankAccounts(app.bank_accounts);
+      console.log('   Restored', app.bank_accounts.length, 'bank accounts');
+    }
+    
+    // Nominees
+    if (app.nominees && app.nominees.length > 0) {
+      setNominees(app.nominees);
+      console.log('   Restored', app.nominees.length, 'nominees');
+    }
+    
+    // Documents
+    if (app.documents && app.documents.length > 0) {
+      setUploadedDocs(app.documents);
+      console.log('   Restored', app.documents.length, 'documents');
+    }
+    
+    // Validation flags from draft data
+    if (app.draft_data) {
+      if (app.draft_data.isWalletValid) setIsWalletValid(app.draft_data.isWalletValid);
+      if (app.draft_data.isNidValid) setIsNidValid(app.draft_data.isNidValid);
+      if (app.draft_data.isProfilePhotoTaken) setIsProfilePhotoTaken(app.draft_data.isProfilePhotoTaken);
+      if (app.draft_data.isFaceMatchDone) setIsFaceMatchDone(app.draft_data.isFaceMatchDone);
+      if (app.draft_data.currentStep) setCurrentMainStep(app.draft_data.currentStep);
+      if (app.draft_data.isPreValidationComplete) setIsPreValidationComplete(app.draft_data.isPreValidationComplete);
+    }
+    
+    console.log('✅ Form data restoration complete');
+  };
+  
+  // Save current draft to backend
+  const saveCurrentDraft = async () => {
+    console.log('========================================');
+    console.log('💾 SAVING DRAFT - Start');
+    console.log(`   Timestamp: ${new Date().toISOString()}`);
+    console.log(`   Application ID: ${applicationId}`);
+    console.log(`   Current Step: ${currentMainStep}`);
+    console.log(`   Form Data Summary:`);
+    console.log(`      - Business Name: ${formData.merchantDisplayNameEn || 'Not set'}`);
+    console.log(`      - Applicant: ${formData.applicantName || 'Not set'}`);
+    console.log(`      - Wallet: ${formData.walletNumber || 'Not set'}`);
+    console.log(`      - Bank Accounts: ${bankAccounts.length}`);
+    console.log(`      - Nominees: ${nominees.length}`);
+    console.log(`      - Documents: ${uploadedDocs.length}`);
+    console.log('========================================');
+    
+    if (!applicationId) {
+      console.log('❌ No application ID available');
+      Alert.alert('Error', 'Application not initialized');
+      return false;
+    }
+    
+    try {
+      // Prepare draft data
+      const draftData = {
+        // Validation flags
+        isWalletValid,
+        isNidValid,
+        isProfilePhotoTaken,
+        isFaceMatchDone,
+        isPreValidationComplete,
+        currentStep: currentMainStep,
+        
+        // Pre-validation data
+        walletNumber: formData.walletNumber || '',
+        mno: formData.mno || '',
+        nidNumber: formData.nidNumber || '',
+        dateOfBirth: formData.dateOfBirth || '',
+        
+        // Account Information
+        merchantTransactionName: formData.merchantTransactionName || '',
+        merchantDisplayNameEn: formData.merchantDisplayNameEn || '',
+        merchantDisplayNameBn: formData.merchantDisplayNameBn || '',
+        organizationType: formData.organizationType || '',
+        tradeLicenseNo: formData.tradeLicenseNo || '',
+        tradeLicenseIssuer: formData.tradeLicenseIssuer || '',
+        tradeLicenseExpiryDate: formData.tradeLicenseExpiryDate || '',
+        organizationTin: formData.organizationTin || '',
+        vatRegistrationNo: formData.vatRegistrationNo || '',
+        businessTypeDetails: formData.businessTypeDetails || '',
+        
+        // Addresses
+        registeredAddress: formData.registeredAddress || '',
+        registeredDivision: formData.registeredDivision || '',
+        registeredDistrict: formData.registeredDistrict || '',
+        registeredThana: formData.registeredThana || '',
+        registeredPostCode: formData.registeredPostCode || '',
+        sameAsRegisteredAddress: formData.sameAsRegisteredAddress || false,
+        officeAddress: formData.officeAddress || '',
+        officeDivision: formData.officeDivision || '',
+        officeDistrict: formData.officeDistrict || '',
+        officeThana: formData.officeThana || '',
+        officePostCode: formData.officePostCode || '',
+        
+        // Personal Information
+        applicantName: formData.applicantName || '',
+        applicantNameBn: formData.applicantNameBn || '',
+        relationship: formData.relationship || '',
+        relationshipOther: formData.relationshipOther || '',
+        fatherName: formData.fatherName || '',
+        fatherNameBn: formData.fatherNameBn || '',
+        motherName: formData.motherName || '',
+        motherNameBn: formData.motherNameBn || '',
+        spouseName: formData.spouseName || '',
+        spouseNameBn: formData.spouseNameBn || '',
+        nationality: formData.nationality || '',
+        gender: formData.gender || '',
+        occupation: formData.occupation || '',
+        emergencyContact: formData.emergencyContact || '',
+        emergencyMno: formData.emergencyMno || '',
+        email: formData.email || '',
+        incomeSource: formData.incomeSource || '',
+        incomeSourceOther: formData.incomeSourceOther || '',
+        residentStatus: formData.residentStatus || '',
+        
+        // Present/Permanent Address
+        presentAddress: formData.presentAddress || '',
+        presentDivision: formData.presentDivision || '',
+        presentDistrict: formData.presentDistrict || '',
+        presentThana: formData.presentThana || '',
+        presentPostCode: formData.presentPostCode || '',
+        sameAsPresentAddress: formData.sameAsPresentAddress || false,
+        permanentAddress: formData.permanentAddress || '',
+        permanentDivision: formData.permanentDivision || '',
+        permanentDistrict: formData.permanentDistrict || '',
+        permanentThana: formData.permanentThana || '',
+        permanentPostCode: formData.permanentPostCode || '',
+        
+        // Identification
+        idType: formData.idType || '',
+        idNumber: formData.idNumber || '',
+        idValidityDate: formData.idValidityDate || '',
+        tinNumber: formData.tinNumber || '',
+        
+        // Introducer
+        introducerName: formData.introducerName || '',
+        introducerAccountNo: formData.introducerAccountNo || '',
+        introducerAgencyName: formData.introducerAgencyName || '',
+        
+        // Merchant Config
+        merchantType: formData.merchantType || '',
+        merchantAggregator: formData.merchantAggregator || '',
+        merchantCategory: formData.merchantCategory || '',
+        merchantBusinessCategory: formData.merchantBusinessCategory || '',
+        categoryCode: formData.categoryCode || '',
+        shopName: formData.shopName || '',
+        selectedPaymentServices: formData.selectedPaymentServices || [],
+        selectedSettlements: formData.selectedSettlements || [],
+        showBankSettlement: formData.showBankSettlement || false,
+        showAutoSettlement: formData.showAutoSettlement || false,
+        
+        // Settlement
+        settlementRate: formData.settlementRate || '',
+        settlementPeriod: formData.settlementPeriod || '',
+        settlementRange: formData.settlementRange || '',
+        settlementHour: formData.settlementHour || '',
+        settlementMinute: formData.settlementMinute || '',
+        autoSettlementBank: formData.autoSettlementBank || '',
+        
+        // Arrays
+        bankAccounts: bankAccounts,
+        nominees: nominees,
+        uploadedDocs: uploadedDocs
+      };
+      
+      console.log('📤 Sending draft data to backend...');
+      const result = await ConnectionApi.saveDraft(applicationId, draftData);
+      
+      if (result.success) {
+        console.log('✅ Draft saved successfully');
+        console.log(`   Response: ${result.message}`);
+        return true;
+      } else {
+        console.log('❌ Failed to save draft:', result.message);
+        Alert.alert('Error', result.message || 'Failed to save draft');
+        return false;
+      }
+    } catch (error) {
+      console.error('❌ Error saving draft:', error);
+      Alert.alert('Error', 'Failed to save draft');
+      return false;
+    }
+  };
+  
+  // Upload NID front image to backend
+  const uploadNidFrontToBackend = async (base64Image) => {
+    if (!applicationId) {
+      console.log('❌ No application ID for upload');
+      return null;
+    }
+    
+    console.log('📤 Uploading NID front image...');
+    try {
+      const result = await ConnectionApi.uploadNidFront(applicationId, base64Image);
+      if (result.success) {
+        console.log('✅ NID front uploaded:', result.data.url);
+        return result.data.url;
+      } else {
+        console.log('❌ Upload failed:', result.message);
+        return null;
+      }
+    } catch (error) {
+      console.error('❌ Upload error:', error);
+      return null;
+    }
+  };
+  
+  // Upload NID back image to backend
+  const uploadNidBackToBackend = async (base64Image) => {
+    if (!applicationId) return null;
+    
+    console.log('📤 Uploading NID back image...');
+    try {
+      const result = await ConnectionApi.uploadNidBack(applicationId, base64Image);
+      if (result.success) {
+        console.log('✅ NID back uploaded:', result.data.url);
+        return result.data.url;
+      }
+      return null;
+    } catch (error) {
+      console.error('❌ Upload error:', error);
+      return null;
+    }
+  };
+  
+  // Upload profile photo to backend
+  const uploadProfilePhotoToBackend = async (base64Image) => {
+    if (!applicationId) return null;
+    
+    console.log('📤 Uploading profile photo...');
+    try {
+      const result = await ConnectionApi.uploadProfilePhoto(applicationId, base64Image);
+      if (result.success) {
+        console.log('✅ Profile photo uploaded:', result.data.url);
+        return result.data.url;
+      }
+      return null;
+    } catch (error) {
+      console.error('❌ Upload error:', error);
+      return null;
+    }
+  };
+  
+  const handleFaceMatchComplete = (images) => {
+    console.log('✅ Face match completed - Images count:', images.length);
+    updateForm('faceImages', images);
+    setIsFaceMatchDone(true);
+    setShowFaceMatch(false);
+    Alert.alert('Success', 'Face verification completed successfully!');
+  };
+  
+  const handleFinalSubmit = () => {
+    console.log('📋 Final submit button clicked');
+    setShowConfirmModal(true);
+  };
+  
+  const confirmSubmit = async () => {
+    console.log('========================================');
+    console.log('🚀 SUBMITTING APPLICATION');
+    console.log(`   Application ID: ${applicationId}`);
+    console.log(`   Timestamp: ${new Date().toISOString()}`);
+    console.log('========================================');
+    
+    showLoading('Submitting merchant application...');
+    
+    try {
+      // Prepare complete submission data
+      const submitData = {
+        // Pre-validation
+        walletNumber: formData.walletNumber,
+        mno: formData.mno,
+        nidNumber: formData.nidNumber,
+        dateOfBirth: formData.dateOfBirth,
+        faceMatchPercentage: formData.faceMatchPercentage || 98.45,
+        
+        // Account Information
+        merchantTransactionName: formData.merchantTransactionName,
+        merchantDisplayNameEn: formData.merchantDisplayNameEn,
+        merchantDisplayNameBn: formData.merchantDisplayNameBn,
+        organizationType: formData.organizationType,
+        tradeLicenseNo: formData.tradeLicenseNo,
+        tradeLicenseIssuer: formData.tradeLicenseIssuer,
+        tradeLicenseExpiryDate: formData.tradeLicenseExpiryDate,
+        organizationTin: formData.organizationTin,
+        vatRegistrationNo: formData.vatRegistrationNo,
+        businessTypeDetails: formData.businessTypeDetails,
+        
+        // Addresses
+        registeredAddress: formData.registeredAddress,
+        registeredDivision: formData.registeredDivision,
+        registeredDistrict: formData.registeredDistrict,
+        registeredThana: formData.registeredThana,
+        registeredPostCode: formData.registeredPostCode,
+        sameAsRegisteredAddress: formData.sameAsRegisteredAddress,
+        officeAddress: formData.officeAddress,
+        officeDivision: formData.officeDivision,
+        officeDistrict: formData.officeDistrict,
+        officeThana: formData.officeThana,
+        officePostCode: formData.officePostCode,
+        
+        // Personal Information
+        applicantName: formData.applicantName,
+        applicantNameBn: formData.applicantNameBn,
+        relationship: formData.relationship,
+        relationshipOther: formData.relationshipOther,
+        fatherName: formData.fatherName,
+        fatherNameBn: formData.fatherNameBn,
+        motherName: formData.motherName,
+        motherNameBn: formData.motherNameBn,
+        spouseName: formData.spouseName,
+        spouseNameBn: formData.spouseNameBn,
+        nationality: formData.nationality,
+        gender: formData.gender,
+        occupation: formData.occupation,
+        emergencyContact: formData.emergencyContact,
+        emergencyMno: formData.emergencyMno,
+        email: formData.email,
+        incomeSource: formData.incomeSource,
+        incomeSourceOther: formData.incomeSourceOther,
+        residentStatus: formData.residentStatus,
+        
+        // Present/Permanent Address
+        presentAddress: formData.presentAddress,
+        presentDivision: formData.presentDivision,
+        presentDistrict: formData.presentDistrict,
+        presentThana: formData.presentThana,
+        presentPostCode: formData.presentPostCode,
+        sameAsPresentAddress: formData.sameAsPresentAddress,
+        permanentAddress: formData.permanentAddress,
+        permanentDivision: formData.permanentDivision,
+        permanentDistrict: formData.permanentDistrict,
+        permanentThana: formData.permanentThana,
+        permanentPostCode: formData.permanentPostCode,
+        
+        // Identification
+        idType: formData.idType,
+        idNumber: formData.idNumber,
+        idValidityDate: formData.idValidityDate,
+        tinNumber: formData.tinNumber,
+        
+        // Introducer
+        introducerName: formData.introducerName,
+        introducerAccountNo: formData.introducerAccountNo,
+        introducerAgencyName: formData.introducerAgencyName,
+        
+        // Merchant Config
+        merchantType: formData.merchantType,
+        merchantAggregator: formData.merchantAggregator,
+        merchantCategory: formData.merchantCategory,
+        merchantBusinessCategory: formData.merchantBusinessCategory,
+        categoryCode: formData.categoryCode,
+        shopName: formData.shopName,
+        selectedPaymentServices: formData.selectedPaymentServices,
+        selectedSettlements: formData.selectedSettlements,
+        showBankSettlement: formData.showBankSettlement,
+        showAutoSettlement: formData.showAutoSettlement,
+        
+        // Settlement
+        settlementRate: formData.settlementRate,
+        settlementPeriod: formData.settlementPeriod,
+        settlementRange: formData.settlementRange,
+        settlementHour: formData.settlementHour,
+        settlementMinute: formData.settlementMinute,
+        autoSettlementBank: formData.autoSettlementBank,
+        
+        // Arrays
+        bankAccounts: bankAccounts,
+        nominees: nominees,
+        uploadedDocs: uploadedDocs
+      };
+      
+      const result = await ConnectionApi.submitApplication(applicationId, submitData);
+      
+      hideLoading();
+      
+      if (result.success) {
+        console.log('✅ Application submitted successfully!');
+        Alert.alert('Success', 'Merchant application submitted successfully!', [
+          { text: 'OK', onPress: () => router.replace('/Dashboard') }
+        ]);
+      } else {
+        console.log('❌ Submission failed:', result.message);
+        Alert.alert('Error', result.message || 'Failed to submit application');
+      }
+    } catch (error) {
+      console.error('❌ Submission error:', error);
+      hideLoading();
+      Alert.alert('Error', 'Failed to submit application');
+    }
+  };
+  
+  // Auto-scroll to active step
+  const scrollToActiveStep = (stepId) => {
+    console.log('📜 Scrolling to step:', stepId);
+    setTimeout(() => {
+      if (stepsScrollRef.current) {
+        const stepIndex = stepId - 1;
+        const stepWidth = 55;
+        const screenWidth = 350;
+        const offset = (stepIndex * stepWidth) - (screenWidth / 2) + (stepWidth / 2);
+        stepsScrollRef.current.scrollTo({ 
+          x: Math.max(0, offset), 
+          animated: true 
+        });
+      }
+    }, 200);
+  };
+  
+  // Auto-scroll when current step changes
+  useEffect(() => {
+    if (isPreValidationComplete) {
+      console.log('🔄 Step changed to:', currentMainStep);
+      scrollToActiveStep(currentMainStep);
+    }
+  }, [currentMainStep, isPreValidationComplete]);
+  
+  // Handle step change
+  const handleStepChange = (stepId) => {
+    console.log('👆 Manual step change to:', stepId);
+    setCurrentMainStep(stepId);
+    setTimeout(() => {
+      scrollToActiveStep(stepId);
+    }, 100);
+  };
+  
+  const renderConfirmModal = () => (
+    <Modal visible={showConfirmModal} transparent animationType="fade">
+      <BlurView 
+        intensity={isDarkMode ? 60 : 80} 
+        tint={isDarkMode ? 'dark' : 'light'} 
+        style={styles.blurOverlay}
+      >
+        <Pressable style={styles.modalCloseArea} onPress={() => setShowConfirmModal(false)} />
+        <View style={[styles.confirmModalContainer, { backgroundColor: cardColor }]}>
+          <View style={styles.confirmModalIcon}>
+            <Ionicons name="alert-circle-outline" size={60} color={primaryColor} />
+          </View>
+          <Text style={[styles.confirmModalTitle, { color: textColor }]}>Confirm Submission</Text>
+          <Text style={[styles.confirmModalMessage, { color: textSecondaryColor }]}>
+            Are you sure you want to submit this merchant application?
+          </Text>
+          <View style={styles.confirmModalButtons}>
+            <Pressable 
+              onPress={() => setShowConfirmModal(false)} 
+              style={({ pressed }) => [
+                styles.confirmCancelBtn, 
+                { borderColor: borderColor },
+                pressed && styles.buttonPressed
+              ]}
+            >
+              <Text style={[styles.confirmCancelBtnText, { color: textColor }]}>Cancel</Text>
+            </Pressable>
+            <Pressable 
+              onPress={confirmSubmit} 
+              style={({ pressed }) => [
+                styles.confirmSubmitBtn, 
+                { backgroundColor: primaryColor },
+                pressed && styles.buttonPressed
+              ]}
+            >
+              <Text style={styles.confirmSubmitBtnText}>Submit</Text>
+            </Pressable>
+          </View>
+        </View>
+      </BlurView>
+    </Modal>
+  );
+  
+  const renderDropdownModal = () => {
+    const filteredOptions = dropdownOptions.filter(opt => 
+      opt && opt.toLowerCase && opt.toLowerCase().includes((searchQuery || '').toLowerCase())
+    );
+    
+    const getCurrentSelectedValue = () => {
+      if (dropdownTarget && dropdownTarget.startsWith('docType_')) {
+        const docId = dropdownTarget.split('_')[1];
+        const doc = uploadedDocs.find(d => d.id === docId);
+        return doc?.type || '';
+      } else if (dropdownTarget === 'documentType') {
+        return selectedDocType;
+      } else {
+        return formData[dropdownTarget] || '';
+      }
+    };
+    
+    return (
+      <Modal visible={showDropdown} transparent animationType="fade" onRequestClose={() => setShowDropdown(false)}>
+        <BlurView 
+          intensity={isDarkMode ? 60 : 80} 
+          tint={isDarkMode ? 'dark' : 'light'} 
+          style={styles.blurOverlay}
+        >
+          <Pressable style={styles.modalCloseArea} onPress={() => setShowDropdown(false)} />
+          <View style={[styles.modalContent, { backgroundColor: cardColor }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: textColor }]}>Select Option</Text>
+              <Pressable onPress={() => setShowDropdown(false)} style={styles.modalCloseButton}>
+                <Ionicons name="close" size={24} color={textSecondaryColor} />
+              </Pressable>
+            </View>
+            
+            <View style={[styles.searchWrapper, { borderColor: borderColor, backgroundColor: inputBgColor }]}>
+              <Ionicons name="search" size={20} color={textSecondaryColor} style={styles.searchIcon} />
+              <TextInput
+                style={[styles.searchInput, { color: textColor }]}
+                placeholder="Search..."
+                placeholderTextColor={textSecondaryColor}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                autoCapitalize="none"
+              />
+              {searchQuery.length > 0 && (
+                <Pressable onPress={() => setSearchQuery('')}>
+                  <Ionicons name="close-circle" size={20} color={textSecondaryColor} />
+                </Pressable>
+              )}
+            </View>
+            
+            <ScrollView style={styles.modalOptionsList} showsVerticalScrollIndicator={true}>
+              {filteredOptions.length === 0 ? (
+                <View style={styles.noResultsContainer}>
+                  <Ionicons name="search-outline" size={40} color={textSecondaryColor} />
+                  <Text style={[styles.noResultsText, { color: textSecondaryColor }]}>No options found</Text>
+                </View>
+              ) : (
+                filteredOptions.map((opt, index) => {
+                  const isSelected = opt === getCurrentSelectedValue();
+                  return (
+                    <Pressable 
+                      key={index} 
+                      style={({ pressed }) => [
+                        styles.modalOption, 
+                        { borderBottomColor: borderColor },
+                        pressed && styles.modalOptionPressed,
+                        isSelected && { backgroundColor: primaryColor + '15' }
+                      ]} 
+                      onPress={() => { 
+                        if (dropdownTarget === '__callback__') {
+                          if (window._dropdownCallback) {
+                            window._dropdownCallback(opt);
+                            window._dropdownCallback = null;
+                          }
+                        } else if (dropdownTarget && dropdownTarget.startsWith('docType_')) { 
+                          const docId = dropdownTarget.split('_')[1]; 
+                          updateDocType(docId, opt); 
+                        } else if (dropdownTarget === 'documentType') {
+                          setSelectedDocType(opt);
+                        } else {
+                          updateForm(dropdownTarget, opt); 
+                        } 
+                        setSearchQuery('');
+                        setShowDropdown(false);
+                      }}
+                    >
+                      <Text style={[styles.modalOptionText, { color: isSelected ? primaryColor : textColor }]}>
+                        {opt}
+                      </Text>
+                      {isSelected && (
+                        <Ionicons name="checkmark-circle" size={20} color={primaryColor} style={styles.modalOptionCheck} />
+                      )}
+                    </Pressable>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        </BlurView>
+      </Modal>
+    );
+  };
+  
+  // Main Steps Configuration
+  const mainSteps = [
+    { id: 1, title: 'Account', component: Step1_AccountInfo },
+    { id: 2, title: 'Reg Addr', component: Step2_RegisteredAddress },
+    { id: 3, title: 'Bus Addr', component: Step3_BusinessAddress },
+    { id: 4, title: 'Bank', component: Step4_BankInfo },
+    { id: 5, title: 'Introducer', component: Step5_IntroducerInfo },
+    { id: 6, title: 'Nominee', component: Step6_NomineeInfo },
+    { id: 7, title: 'Personal', component: Step7_PersonalInfo },
+    { id: 8, title: 'Present', component: Step8_PresentAddress },
+    { id: 9, title: 'Permanent', component: Step9_PermanentAddress },
+    { id: 10, title: 'ID', component: Step10_Identification },
+    { id: 11, title: 'Docs', component: Step11_Documents },
+    { id: 12, title: 'Config', component: Step12_MerchantConfig },
+    { id: 13, title: 'Summary', component: Step13_Summary }
+  ];
+  
+  const saveDraftAndNext = async () => {
+    console.log('💾 Save & Next button clicked');
+    const saved = await saveCurrentDraft();
+    if (saved) {
+      console.log('✅ Draft saved, moving to next step');
+      nextMainStep();
+    } else {
+      console.log('⚠️ Draft save failed, but continuing anyway');
+      nextMainStep();
+    }
+  };
+  
+  const nextMainStep = () => { 
+    if (currentMainStep < mainSteps.length) {
+      const newStep = currentMainStep + 1;
+      console.log('➡️ Moving to step:', newStep);
+      setCurrentMainStep(newStep);
+      setTimeout(() => {
+        scrollToActiveStep(newStep);
+      }, 100);
+    }
+  };
+  
+  const prevMainStep = () => { 
+    if (currentMainStep > 1) {
+      const newStep = currentMainStep - 1;
+      console.log('⬅️ Moving back to step:', newStep);
+      setCurrentMainStep(newStep);
+      setTimeout(() => {
+        scrollToActiveStep(newStep);
+      }, 100);
+    }
+  };
+  
+  const CurrentStepComponent = mainSteps[currentMainStep - 1]?.component;
+  
+  // Show loading while initializing
+  if (isLoadingApp) {
+    return (
+      <View style={[styles.container, { backgroundColor: backgroundColor, justifyContent: 'center', alignItems: 'center' }]}>
+        <ActivityIndicator size="large" color={primaryColor} />
+        <Text style={[styles.loadingText, { color: textSecondaryColor, marginTop: 16 }]}>Initializing application...</Text>
+      </View>
+    );
+  }
+  
+  // Shared props for main steps
+  const mainStepProps = {
+    formData,
+    updateForm,
+    bankAccounts,
+    setBankAccounts,
+    currentBankAccount,
+    setCurrentBankAccount,
+    nominees,
+    setNominees,
+    currentNominee,
+    setCurrentNominee,
+    selectedDocType,
+    setSelectedDocType,
+    uploadedDocs,
+    setUploadedDocs,
+    uploadingDoc,
+    setUploadingDoc,
+    showGenericDropdown,
+    removeDocument,
+    updateDocType,
+    setDatePickerField,
+    setShowDatePicker,
+    primaryColor,
+    primaryDarkColor,
+    textColor,
+    textSecondaryColor,
+    borderColor,
+    inputBgColor,
+    cardColor,
+    backgroundSecondaryColor,
+    isDarkMode,
+  };
+  
+  // Pre-validation props (with upload functions)
+  const preValidationProps = {
+    formData,
+    updateForm,
+    isWalletValid,
+    setIsWalletValid,
+    isNidValid,
+    setIsNidValid,
+    isProfilePhotoTaken,
+    setIsProfilePhotoTaken,
+    isFaceMatchDone,
+    setIsFaceMatchDone,
+    nidFrontImage,
+    setNidFrontImage,
+    nidBackImage,
+    setNidBackImage,
+    enteredNid,
+    setEnteredNid,
+    profilePhoto,
+    setProfilePhoto,
+    setShowFaceMatch,
+    showGenericDropdown,
+    setDatePickerField,
+    setShowDatePicker,
+    uploadNidFrontToBackend,
+    uploadNidBackToBackend,
+    uploadProfilePhotoToBackend,
+    applicationId,
+    onComplete: () => {
+      console.log('✅ Pre-validation completed');
+      setIsPreValidationComplete(true);
+      saveCurrentDraft();
+    },
+    primaryColor,
+    primaryDarkColor,
+    textColor,
+    textSecondaryColor,
+    borderColor,
+    inputBgColor,
+    isDarkMode,
+  };
+  
+  if (showFaceMatch) {
+    return <FaceMatch onComplete={handleFaceMatchComplete} onClose={() => setShowFaceMatch(false)} />;
+  }
+  
+  if (!isPreValidationComplete) {
+    console.log('📍 Rendering Pre-validation Step');
+    return (
+      <View style={[styles.container, { backgroundColor: backgroundColor }]}>
+        <Navbar title="New Merchant" showBack={true} />
+        <View style={{ flex: 1 }}>
+          <PreValidationStep {...preValidationProps} />
+        </View>
+        <BottomNavbar />
+        
+        <CustomDatePicker 
+          visible={showDatePicker} 
+          onClose={() => setShowDatePicker(false)} 
+          onDateSelect={(date) => { 
+            console.log('📅 Date selected:', date);
+            updateForm(datePickerField, date); 
+            setShowDatePicker(false); 
+          }} 
+          theme={theme} 
+          isDarkMode={isDarkMode} 
+        />
+        
+        {renderDropdownModal()}
+      </View>
+    );
+  }
+  
+  console.log('📍 Rendering Main Application - Step:', currentMainStep);
+  
+  return (
+    <View style={[styles.container, { backgroundColor: backgroundColor }]}>
+      <Navbar title="Merchant Application" showBack={true} />
+      
+      {/* Progress Bar */}
+      <View style={[styles.progressContainer, { backgroundColor: borderColor }]}>
+        <LinearGradient colors={[primaryColor, primaryDarkColor]} style={[styles.progressFill, { width: `${(currentMainStep / mainSteps.length) * 100}%` }]} />
+      </View>
+      
+      {/* Step Indicators with Auto-scroll */}
+      <View style={[styles.stepsWrapper, { backgroundColor: cardColor, borderBottomColor: borderColor }]}>
+        <ScrollView 
+          ref={stepsScrollRef}
+          horizontal 
+          showsHorizontalScrollIndicator={false} 
+          contentContainerStyle={styles.stepsScrollContent}
+        >
+          {mainSteps.map((step) => (
+            <Pressable 
+              key={step.id} 
+              style={styles.stepIndicator} 
+              onPress={() => handleStepChange(step.id)}
+            >
+              <View 
+                ref={ref => stepRefs.current[step.id] = ref}
+                collapsable={false}
+                style={[
+                  styles.stepCircle, 
+                  { backgroundColor: currentMainStep >= step.id ? primaryColor : borderColor }
+                ]}
+              >
+                <Text style={[styles.stepNumber, currentMainStep >= step.id && styles.stepNumberActive]}>
+                  {step.id}
+                </Text>
+              </View>
+              <Text style={[styles.stepLabel, { color: currentMainStep >= step.id ? primaryColor : textSecondaryColor }]}>
+                {step.title}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
+      
+      {/* Main Content */}
+      <ScrollView 
+        showsVerticalScrollIndicator={false} 
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.content}>
+          <CurrentStepComponent {...mainStepProps} />
+        </View>
+      </ScrollView>
+      
+      {/* Navigation Buttons */}
+      <View style={[styles.navigationButtons, { backgroundColor: cardColor, borderTopColor: borderColor }]}>
+        {/* Cancel Button */}
+        <Pressable 
+          onPress={() => {
+            console.log('❌ Cancel button clicked');
+            router.back();
+          }} 
+          style={({ pressed }) => [
+            styles.cancelBtn,
+            { borderColor: borderColor },
+            pressed && styles.buttonPressed
+          ]}
+        >
+          <Ionicons name="close-outline" size={18} color={textSecondaryColor} />
+          <Text style={[styles.cancelBtnText, { color: textSecondaryColor }]}>Cancel</Text>
+        </Pressable>
+        
+        {/* Back Button (conditional) */}
+        {currentMainStep > 1 && (
+          <Pressable 
+            onPress={prevMainStep} 
+            style={({ pressed }) => [
+              styles.backBtn,
+              { backgroundColor: backgroundSecondaryColor },
+              pressed && styles.buttonPressed
+            ]}
+          >
+            <Ionicons name="chevron-back" size={18} color={textColor} />
+            <Text style={[styles.backBtnText, { color: textColor }]}>Back</Text>
+          </Pressable>
+        )}
+        
+        {/* Save & Next Button */}
+        <Pressable 
+          onPress={currentMainStep === mainSteps.length ? handleFinalSubmit : saveDraftAndNext} 
+          style={styles.saveNextWrapper}
+        >
+          <LinearGradient 
+            colors={[primaryColor, primaryDarkColor]} 
+            style={styles.saveNextBtn}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+          >
+            <Ionicons name="save-outline" size={16} color="#fff" />
+            <Text style={styles.saveNextBtnText}>
+              {currentMainStep === mainSteps.length ? 'Submit' : 'Save & Next'}
+            </Text>
+            <Ionicons name={currentMainStep === mainSteps.length ? "checkmark-outline" : "arrow-forward"} size={16} color="#fff" />
+          </LinearGradient>
+        </Pressable>
+      </View>
+      
+      <BottomNavbar />
+      
+      {renderConfirmModal()}
+      {renderDropdownModal()}
+      
+      <CustomDatePicker 
+        visible={showDatePicker} 
+        onClose={() => setShowDatePicker(false)} 
+        onDateSelect={(date) => { 
+          console.log('📅 Date selected:', date);
+          updateForm(datePickerField, date); 
+          setShowDatePicker(false); 
+        }} 
+        theme={theme} 
+        isDarkMode={isDarkMode} 
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  scrollContent: { 
+    flexGrow: 1,
+    paddingBottom: 20 
+  },
+  content: { 
+    paddingHorizontal: 20, 
+    paddingTop: 16, 
+    paddingBottom: 80 
+  },
+  loadingText: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+  
+  // Progress Bar
+  progressContainer: { 
+    height: 4 
+  },
+  progressFill: { 
+    height: '100%' 
+  },
+  
+  // Step Indicators
+  stepsWrapper: { 
+    borderBottomWidth: 1,
+    backgroundColor: '#fff',
+  },
+  stepsScrollContent: { 
+    paddingHorizontal: 12, 
+    paddingVertical: 12 
+  },
+  stepIndicator: { 
+    alignItems: 'center', 
+    marginHorizontal: 6, 
+    minWidth: 55 
+  },
+  stepCircle: { 
+    width: 34, 
+    height: 34, 
+    borderRadius: 17, 
+    justifyContent: 'center', 
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  stepNumber: { 
+    fontSize: 13, 
+    fontWeight: '700', 
+    color: '#fff' 
+  },
+  stepNumberActive: { 
+    color: '#fff' 
+  },
+  stepLabel: { 
+    fontSize: 9, 
+    marginTop: 6, 
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  
+  // Navigation Buttons
+  navigationButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 8,
+    borderTopWidth: 1,
+  },
+  cancelBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 6,
+    minWidth: 80,
+  },
+  cancelBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    gap: 6,
+    minWidth: 80,
+  },
+  backBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  saveNextWrapper: {
+    flex: 1,
+  },
+  saveNextBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: 10,
+    gap: 8,
+    minWidth: 130,
+  },
+  saveNextBtnText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  buttonPressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.97 }],
+  },
+  
+  // Modal Styles
+  blurOverlay: { 
+    flex: 1, 
+    justifyContent: 'center', 
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.2)',
+  },
+  modalCloseArea: { 
+    position: 'absolute', 
+    top: 0, 
+    left: 0, 
+    right: 0, 
+    bottom: 0 
+  },
+  modalContent: { 
+    borderRadius: 24, 
+    padding: 20, 
+    width: '85%', 
+    maxHeight: '75%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
+    elevation: 10,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e0e0e0',
+  },
+  modalCloseButton: {
+    padding: 4,
+  },
+  modalTitle: { 
+    fontSize: 18, 
+    fontWeight: '700', 
+    textAlign: 'center',
+    flex: 1,
+  },
+  searchWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    marginBottom: 16,
+    height: 48,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 15,
+    paddingVertical: 0,
+  },
+  modalOptionsList: { 
+    maxHeight: 400,
+  },
+  noResultsContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+  },
+  noResultsText: {
+    fontSize: 14,
+    marginTop: 12,
+  },
+  modalOption: { 
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14, 
+    paddingHorizontal: 8,
+    borderBottomWidth: 0.5,
+  },
+  modalOptionPressed: {
+    backgroundColor: 'rgba(0,0,0,0.05)',
+  },
+  modalOptionText: { 
+    fontSize: 15,
+    flex: 1,
+  },
+  modalOptionCheck: {
+    marginLeft: 8,
+  },
+  
+  // Confirm Modal
+  confirmModalContainer: { 
+    width: '85%', 
+    borderRadius: 28, 
+    padding: 24, 
+    alignItems: 'center', 
+    shadowColor: '#000', 
+    shadowOffset: { width: 0, height: 10 }, 
+    shadowOpacity: 0.25, 
+    shadowRadius: 20, 
+    elevation: 10 
+  },
+  confirmModalIcon: { 
+    marginBottom: 20,
+    width: 70,
+    height: 70,
+    borderRadius: 35,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmModalTitle: { 
+    fontSize: 22, 
+    fontWeight: '800', 
+    marginBottom: 12, 
+    textAlign: 'center' 
+  },
+  confirmModalMessage: { 
+    fontSize: 14, 
+    textAlign: 'center', 
+    marginBottom: 24, 
+    lineHeight: 20 
+  },
+  confirmModalButtons: { 
+    flexDirection: 'row', 
+    gap: 12, 
+    width: '100%' 
+  },
+  confirmCancelBtn: { 
+    flex: 1, 
+    paddingVertical: 14, 
+    borderRadius: 14, 
+    alignItems: 'center', 
+    borderWidth: 1 
+  },
+  confirmCancelBtnText: { 
+    fontSize: 16, 
+    fontWeight: '600' 
+  },
+  confirmSubmitBtn: { 
+    flex: 1, 
+    paddingVertical: 14, 
+    borderRadius: 14, 
+    alignItems: 'center' 
+  },
+  confirmSubmitBtnText: { 
+    color: '#fff', 
+    fontSize: 16, 
+    fontWeight: '700' 
+  },
+});
+
+
+---------------------
+
+// services/ConnectionApi.js - COMPLETE WITH MERCHANT APIS
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const API_BASE_URL = 'http://167.88.38.114:5002/api';
+
+const ConnectionApi = {
+  // ============ AUTHENTICATION APIS ============
+  
+  login: async (email, password) => {
+    try {
+      console.log('📡 LOGIN REQUEST:');
+      console.log('   URL:', `${API_BASE_URL}/users/login`);
+      console.log('   Email:', email);
+      
+      const response = await fetch(`${API_BASE_URL}/users/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({ email, password }),
+      });
+      
+      console.log('📥 LOGIN RESPONSE:');
+      console.log('   Status:', response.status);
+      
+      const data = await response.json();
+      console.log('   Success:', data.success);
+      
+      if (data.success) {
+        console.log('   Token received, storing...');
+        await AsyncStorage.setItem('userToken', data.data.token);
+        await AsyncStorage.setItem('userData', JSON.stringify(data.data.user));
+        console.log('✅ Login successful for:', data.data.user.email);
+        return { success: true, user: data.data.user, token: data.data.token };
+      } else {
+        console.log('❌ Login failed:', data.message);
+        return { success: false, message: data.message };
+      }
+    } catch (error) {
+      console.error('❌ LOGIN ERROR:', error);
+      return { success: false, message: 'Network error. Please check connection.' };
+    }
+  },
+
+  getCurrentUser: async () => {
+    try {
+      const userData = await AsyncStorage.getItem('userData');
+      console.log('📱 Get current user:', userData ? 'Found' : 'Not found');
+      return userData ? JSON.parse(userData) : null;
+    } catch (error) {
+      console.error('Error getting user:', error);
+      return null;
+    }
+  },
+
+  logout: async () => {
+    console.log('========================================');
+    console.log('🔓 LOGOUT REQUEST STARTED');
+    
+    try {
+      const token = await AsyncStorage.getItem('userToken');
+      console.log('   Token found:', token ? 'Yes' : 'No');
+      
+      if (token) {
+        console.log('   Calling backend logout API...');
+        const response = await fetch(`${API_BASE_URL}/users/logout`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+        });
+        
+        const data = await response.json();
+        console.log('   Backend response:', data.success ? 'Success' : 'Failed');
+        console.log('   Message:', data.message);
+      } else {
+        console.log('   No token found, skipping backend call');
+      }
+      
+      console.log('   Clearing local storage...');
+      await AsyncStorage.removeItem('userToken');
+      await AsyncStorage.removeItem('userData');
+      
+      console.log('✅ LOGOUT COMPLETE - User logged out successfully');
+      console.log('========================================\n');
+      
+    } catch (error) {
+      console.error('❌ LOGOUT ERROR:', error);
+      console.log('   Still clearing local storage...');
+      await AsyncStorage.removeItem('userToken');
+      await AsyncStorage.removeItem('userData');
+      console.log('✅ Local storage cleared despite error');
+      console.log('========================================\n');
+    }
+  },
+
+  // ============ MERCHANT APPLICATION APIS ============
+
+  // Create new draft application
+  createDraft: async () => {
+    try {
+      console.log('📝 Creating new draft application...');
+      const token = await AsyncStorage.getItem('userToken');
+      const response = await fetch(`${API_BASE_URL}/merchants/draft`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({}),
+      });
+      const data = await response.json();
+      console.log('   Response:', data.success ? 'Success' : 'Failed');
+      if (data.success) {
+        console.log('   Application ID:', data.data.application_id);
+      }
+      return data;
+    } catch (error) {
+      console.error('❌ Create draft error:', error);
+      return { success: false, message: error.message };
+    }
+  },
+
+  // Save draft
+  saveDraft: async (applicationId, draftData) => {
+    try {
+      console.log(`💾 Saving draft for application: ${applicationId}`);
+      const token = await AsyncStorage.getItem('userToken');
+      const response = await fetch(`${API_BASE_URL}/merchants/draft/${applicationId}`, {
+        method: 'PUT',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(draftData),
+      });
+      const data = await response.json();
+      console.log('   Save result:', data.success ? 'Success' : 'Failed');
+      return data;
+    } catch (error) {
+      console.error('❌ Save draft error:', error);
+      return { success: false, message: error.message };
+    }
+  },
+
+  // Upload NID Front
+  uploadNidFront: async (applicationId, base64Image) => {
+    try {
+      console.log(`📤 Uploading NID front for: ${applicationId}`);
+      const token = await AsyncStorage.getItem('userToken');
+      const response = await fetch(`${API_BASE_URL}/merchants/${applicationId}/upload/nid-front`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ image: base64Image }),
+      });
+      const data = await response.json();
+      console.log('   Upload result:', data.success ? 'Success' : 'Failed');
+      return data;
+    } catch (error) {
+      console.error('❌ Upload NID front error:', error);
+      return { success: false, message: error.message };
+    }
+  },
+
+  // Upload NID Back
+  uploadNidBack: async (applicationId, base64Image) => {
+    try {
+      console.log(`📤 Uploading NID back for: ${applicationId}`);
+      const token = await AsyncStorage.getItem('userToken');
+      const response = await fetch(`${API_BASE_URL}/merchants/${applicationId}/upload/nid-back`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ image: base64Image }),
+      });
+      const data = await response.json();
+      console.log('   Upload result:', data.success ? 'Success' : 'Failed');
+      return data;
+    } catch (error) {
+      console.error('❌ Upload NID back error:', error);
+      return { success: false, message: error.message };
+    }
+  },
+
+  // Upload Profile Photo
+  uploadProfilePhoto: async (applicationId, base64Image) => {
+    try {
+      console.log(`📤 Uploading profile photo for: ${applicationId}`);
+      const token = await AsyncStorage.getItem('userToken');
+      const response = await fetch(`${API_BASE_URL}/merchants/${applicationId}/upload/profile-photo`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ image: base64Image }),
+      });
+      const data = await response.json();
+      console.log('   Upload result:', data.success ? 'Success' : 'Failed');
+      return data;
+    } catch (error) {
+      console.error('❌ Upload profile photo error:', error);
+      return { success: false, message: error.message };
+    }
+  },
+
+  // Upload Document
+  uploadDocument: async (applicationId, docType, fileUri, fileName, fileType) => {
+    try {
+      console.log(`📤 Uploading document for: ${applicationId}, Type: ${docType}`);
+      const token = await AsyncStorage.getItem('userToken');
+      
+      const formData = new FormData();
+      formData.append('docType', docType);
+      formData.append('document', {
+        uri: fileUri,
+        name: fileName,
+        type: fileType,
+      });
+      
+      const response = await fetch(`${API_BASE_URL}/merchants/${applicationId}/upload/document`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+        },
+        body: formData,
+      });
+      const data = await response.json();
+      console.log('   Upload result:', data.success ? 'Success' : 'Failed');
+      return data;
+    } catch (error) {
+      console.error('❌ Upload document error:', error);
+      return { success: false, message: error.message };
+    }
+  },
+
+  // Submit final application
+  submitApplication: async (applicationId, formData) => {
+    try {
+      console.log(`🚀 Submitting application: ${applicationId}`);
+      const token = await AsyncStorage.getItem('userToken');
+      const response = await fetch(`${API_BASE_URL}/merchants/${applicationId}/submit`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(formData),
+      });
+      const data = await response.json();
+      console.log('   Submission result:', data.success ? 'Success' : 'Failed');
+      return data;
+    } catch (error) {
+      console.error('❌ Submit application error:', error);
+      return { success: false, message: error.message };
+    }
+  },
+
+  // Get all my applications
+  getMyApplications: async (status = null, page = 1, limit = 20) => {
+    try {
+      console.log(`📋 Fetching applications - Status: ${status || 'all'}, Page: ${page}`);
+      const token = await AsyncStorage.getItem('userToken');
+      let url = `${API_BASE_URL}/merchants?page=${page}&limit=${limit}`;
+      if (status) url += `&status=${status}`;
+      
+      const response = await fetch(url, {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const data = await response.json();
+      console.log(`   Found ${data.data?.applications?.length || 0} applications`);
+      return data;
+    } catch (error) {
+      console.error('❌ Get applications error:', error);
+      return { success: false, data: { applications: [] } };
+    }
+  },
+
+  // Get single application by ID
+  getApplicationById: async (applicationId) => {
+    try {
+      console.log(`📋 Fetching application details: ${applicationId}`);
+      const token = await AsyncStorage.getItem('userToken');
+      const response = await fetch(`${API_BASE_URL}/merchants/${applicationId}`, {
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const data = await response.json();
+      if (data.success) {
+        console.log(`   Status: ${data.data.status}`);
+        console.log(`   Created: ${data.data.created_at}`);
+      }
+      return data;
+    } catch (error) {
+      console.error('❌ Get application error:', error);
+      return { success: false };
+    }
+  },
+
+  // Delete draft application
+  deleteDraft: async (applicationId) => {
+    try {
+      console.log(`🗑️ Deleting draft: ${applicationId}`);
+      const token = await AsyncStorage.getItem('userToken');
+      const response = await fetch(`${API_BASE_URL}/merchants/${applicationId}`, {
+        method: 'DELETE',
+        headers: { 'Authorization': `Bearer ${token}` },
+      });
+      const data = await response.json();
+      console.log('   Delete result:', data.success ? 'Success' : 'Failed');
+      return data;
+    } catch (error) {
+      console.error('❌ Delete draft error:', error);
+      return { success: false, message: error.message };
+    }
+  },
+};
+
+export default ConnectionApi;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--------------------PREVIOUS CODE-----------------------------
+
+
+
+
+// app/AddMerchant.js - Complete with Draft Saving & Auto-scroll
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  View, Text, StyleSheet, ScrollView, TextInput, Pressable,
+  Alert, KeyboardAvoidingView, Platform, Modal, ActivityIndicator
+} from 'react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { BlurView } from 'expo-blur';
+import Navbar from '../components/Navbar';
+import BottomNavbar from '../components/BottomNavbar';
+import { useTheme } from '../constants/ThemeContext';
+import FaceMatch from '../components/FaceMatch';
+import { useLoading } from '../constants/LoadingContext';
+import CustomDatePicker from '../components/CustomDatePicker';
+import * as ImagePicker from 'expo-image-picker';
+import * as DocumentPicker from 'expo-document-picker';
+import { DraftService } from '../services/DraftService';
+
+// Import modular components
+import PreValidationStep from '../components/AddMerchant/PreValidation/PreValidationStep';
+import Step1_AccountInfo from '../components/AddMerchant/MainSteps/Step1_AccountInfo';
+import Step2_RegisteredAddress from '../components/AddMerchant/MainSteps/Step2_RegisteredAddress';
+import Step3_BusinessAddress from '../components/AddMerchant/MainSteps/Step3_BusinessAddress';
+import Step4_BankInfo from '../components/AddMerchant/MainSteps/Step4_BankInfo';
+import Step5_IntroducerInfo from '../components/AddMerchant/MainSteps/Step5_IntroducerInfo';
+import Step6_NomineeInfo from '../components/AddMerchant/MainSteps/Step6_NomineeInfo';
+import Step7_PersonalInfo from '../components/AddMerchant/MainSteps/Step7_PersonalInfo';
+import Step8_PresentAddress from '../components/AddMerchant/MainSteps/Step8_PresentAddress';
+import Step9_PermanentAddress from '../components/AddMerchant/MainSteps/Step9_PermanentAddress';
+import Step10_Identification from '../components/AddMerchant/MainSteps/Step10_Identification';
+import Step11_Documents from '../components/AddMerchant/MainSteps/Step11_Documents';
+import Step12_MerchantConfig from '../components/AddMerchant/MainSteps/Step12_MerchantConfig';
+import Step13_Summary from '../components/AddMerchant/MainSteps/Step13_Summary';
+
+export default function AddMerchant() {
+  const router = useRouter();
+  const params = useLocalSearchParams();
+  const { theme, isDarkMode } = useTheme();
+  const { showLoading, hideLoading } = useLoading();
+  
+  console.log('🚀 AddMerchant component mounted - Params:', params);
+  
+  // Refs for auto-scroll
+  const stepsScrollRef = useRef(null);
+  const stepRefs = useRef({});
+  
+  // Draft state
+  const [currentDraftId, setCurrentDraftId] = useState(null);
+  
+  // Helper function to safely get color string from theme
+  const getColor = (colorValue) => {
+    if (!colorValue) return '#000000';
+    if (typeof colorValue === 'string') return colorValue;
+    if (typeof colorValue === 'object') {
+      return colorValue.default || colorValue.light || colorValue.dark || '#000000';
+    }
+    return '#000000';
+  };
+  
+  // Get color values
+  const primaryColor = getColor(theme.primary);
+  const primaryDarkColor = getColor(theme.primaryDark);
+  const backgroundColor = getColor(theme.background);
+  const textColor = getColor(theme.text);
+  const textSecondaryColor = getColor(theme.textSecondary);
+  const borderColor = getColor(theme.border);
+  const inputBgColor = getColor(theme.inputBg);
+  const cardColor = getColor(theme.card);
+  const backgroundSecondaryColor = getColor(theme.backgroundSecondary);
+  
+  console.log('🎨 Theme loaded - Primary:', primaryColor);
+  
+  // Step Management
+  const [currentMainStep, setCurrentMainStep] = useState(1);
+  const [isPreValidationComplete, setIsPreValidationComplete] = useState(false);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  
+  // Validation Flags
+  const [isWalletValid, setIsWalletValid] = useState(false);
+  const [enteredNid, setEnteredNid] = useState('');
+  const [nidFrontImage, setNidFrontImage] = useState(null);
+  const [nidBackImage, setNidBackImage] = useState(null);
+  const [isNidValid, setIsNidValid] = useState(false);
+  const [isFaceMatchDone, setIsFaceMatchDone] = useState(false);
+  const [profilePhoto, setProfilePhoto] = useState(null);
+  const [isProfilePhotoTaken, setIsProfilePhotoTaken] = useState(false);
+  
+  // UI State
+  const [showFaceMatch, setShowFaceMatch] = useState(false);
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [datePickerField, setDatePickerField] = useState('');
+  const [showDropdown, setShowDropdown] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [dropdownOptions, setDropdownOptions] = useState([]);
+  const [dropdownTarget, setDropdownTarget] = useState('');
+  const [uploadingDoc, setUploadingDoc] = useState(false);
+  
+  // Bank Accounts List
+  const [bankAccounts, setBankAccounts] = useState([]);
+  const [currentBankAccount, setCurrentBankAccount] = useState({
+    bankName: '', bankDistrict: '', branchName: '', routingNo: '', accountNo: '', accountName: ''
+  });
+  
+  // Nominees List
+  const [nominees, setNominees] = useState([]);
+  const [currentNominee, setCurrentNominee] = useState({
+    name: '', address: '', relation: '', percentage: ''
+  });
+  
+  // Documents List
+  const [selectedDocType, setSelectedDocType] = useState('');
+  const [uploadedDocs, setUploadedDocs] = useState([]);
+  
+  // Form Data
+  const [formData, setFormData] = useState({
+    merchantTransactionName: '', merchantDisplayNameEn: '', merchantDisplayNameBn: '',
+    organizationType: '', tradeLicenseNo: '', tradeLicenseIssuer: '', tradeLicenseExpiryDate: '',
+    organizationTin: '', vatRegistrationNo: '', businessTypeDetails: '',
+    registeredAddress: '', registeredDivision: '', registeredDistrict: '', registeredThana: '', registeredPostCode: '',
+    sameAsRegisteredAddress: false,
+    officeAddress: '', officeDivision: '', officeDistrict: '', officeThana: '', officePostCode: '',
+    applicantName: '', applicantNameBn: '', relationship: '', relationshipOther: '',
+    fatherName: '', fatherNameBn: '', motherName: '', motherNameBn: '', spouseName: '', spouseNameBn: '',
+    nationality: '', gender: '', occupation: '',
+    emergencyContact: '', emergencyMno: '', email: '', incomeSource: '', incomeSourceOther: '', residentStatus: '',
+    presentAddress: '', presentDivision: '', presentDistrict: '', presentThana: '', presentPostCode: '',
+    sameAsPresentAddress: false,
+    permanentAddress: '', permanentDivision: '', permanentDistrict: '', permanentThana: '', permanentPostCode: '',
+    idType: '', idNumber: '', idValidityDate: '', tinNumber: '',
+    merchantType: '', merchantAggregator: '', merchantCategory: '',
+    introducerName: '', introducerAccountNo: '', introducerAgencyName: '',
+    walletNumber: '', dateOfBirth: '', nidNumber: '', mno: '',
+    nidFrontImage: null, nidBackImage: null, faceImages: [], profilePhoto: null,
+    merchantBusinessCategory: '', categoryCode: '', shopName: '',selectedPaymentServices: [], selectedSettlements: [], showBankSettlement: false,
+    settlementRate: '', settlementPeriod: '', settlementRange: '', settlementHour: '', settlementMinute: '', autoSettlementBank: ''
+  });
+  
+  const updateForm = (key, value) => {
+    console.log(`📝 Updating form field: ${key} =`, value);
+    setFormData(prev => ({ ...prev, [key]: value }));
+  };
+  
+  // Document Functions
+  const updateDocType = (docId, docType) => {
+    console.log(`📄 Updating document type - ID: ${docId}, Type: ${docType}`);
+    setUploadedDocs(prev => prev.map(doc => doc.id === docId ? { ...doc, type: docType } : doc));
+  };
+  
+  const removeDocument = (docId) => {
+    console.log(`🗑️ Removing document - ID: ${docId}`);
+    setUploadedDocs(prev => prev.filter(doc => doc.id !== docId));
+  };
+  
+  const showGenericDropdown = (options, targetFieldOrCallback) => {
+    console.log('📋 showGenericDropdown called with:', { options, targetFieldOrCallback });
+    
+    if (typeof targetFieldOrCallback === 'function') {
+      setDropdownOptions(options);
+      setDropdownTarget('__callback__');
+      window._dropdownCallback = targetFieldOrCallback;
+      setSearchQuery('');
+      setShowDropdown(true);
+    } else {
+      setDropdownOptions(options);
+      setDropdownTarget(targetFieldOrCallback);
+      setSearchQuery('');
+      setShowDropdown(true);
+    }
+  };
+  
+// Draft Saving Function - FIXED to capture ALL data properly
+const saveCurrentDraft = async () => {
+  console.log('💾 saveCurrentDraft called - Current step:', currentMainStep);
+  console.log('📊 Current Form Data State:', {
+    businessName: formData.merchantDisplayNameEn,
+    applicantName: formData.applicantName,
+    walletNumber: formData.walletNumber,
+    nidNumber: formData.nidNumber,
+    hasProfilePhoto: !!profilePhoto,
+    bankAccountsCount: bankAccounts.length
+  });
+  
+  try {
+    // Capture ALL pre-validation data including form data
+    const preValidationData = {
+      // Validation flags
+      isWalletValid,
+      isNidValid,
+      isProfilePhotoTaken,
+      isFaceMatchDone,
+      isPreValidationComplete,
+      
+      // Wallet data
+      walletNumber: formData.walletNumber || '',
+      mno: formData.mno || '',
+      
+      // NID data
+      enteredNid: enteredNid || '',
+      nidNumber: formData.nidNumber || '',
+      dateOfBirth: formData.dateOfBirth || '',
+      nidFrontImage: nidFrontImage || null,
+      nidBackImage: nidBackImage || null,
+      
+      // Profile photo data
+      profilePhoto: profilePhoto || null,
+      
+      // Face match data
+      faceImages: formData.faceImages || [],
+      faceMatchPercentage: formData.faceMatchPercentage || 0,
+      
+      // Account Information
+      merchantTransactionName: formData.merchantTransactionName || '',
+      merchantDisplayNameEn: formData.merchantDisplayNameEn || '',
+      merchantDisplayNameBn: formData.merchantDisplayNameBn || '',
+      organizationType: formData.organizationType || '',
+      tradeLicenseNo: formData.tradeLicenseNo || '',
+      tradeLicenseIssuer: formData.tradeLicenseIssuer || '',
+      tradeLicenseExpiryDate: formData.tradeLicenseExpiryDate || '',
+      organizationTin: formData.organizationTin || '',
+      vatRegistrationNo: formData.vatRegistrationNo || '',
+      businessTypeDetails: formData.businessTypeDetails || '',
+      
+      // Address data
+      registeredAddress: formData.registeredAddress || '',
+      registeredDivision: formData.registeredDivision || '',
+      registeredDistrict: formData.registeredDistrict || '',
+      registeredThana: formData.registeredThana || '',
+      registeredPostCode: formData.registeredPostCode || '',
+      sameAsRegisteredAddress: formData.sameAsRegisteredAddress || false,
+      officeAddress: formData.officeAddress || '',
+      officeDivision: formData.officeDivision || '',
+      officeDistrict: formData.officeDistrict || '',
+      officeThana: formData.officeThana || '',
+      officePostCode: formData.officePostCode || '',
+      
+      // Personal data
+      applicantName: formData.applicantName || '',
+      applicantNameBn: formData.applicantNameBn || '',
+      relationship: formData.relationship || '',
+      relationshipOther: formData.relationshipOther || '',
+      fatherName: formData.fatherName || '',
+      fatherNameBn: formData.fatherNameBn || '',
+      motherName: formData.motherName || '',
+      motherNameBn: formData.motherNameBn || '',
+      spouseName: formData.spouseName || '',
+      spouseNameBn: formData.spouseNameBn || '',
+      nationality: formData.nationality || '',
+      gender: formData.gender || '',
+      occupation: formData.occupation || '',
+      emergencyContact: formData.emergencyContact || '',
+      emergencyMno: formData.emergencyMno || '',
+      email: formData.email || '',
+      incomeSource: formData.incomeSource || '',
+      incomeSourceOther: formData.incomeSourceOther || '',
+      residentStatus: formData.residentStatus || '',
+      
+      // Present/Permanent Address
+      presentAddress: formData.presentAddress || '',
+      presentDivision: formData.presentDivision || '',
+      presentDistrict: formData.presentDistrict || '',
+      presentThana: formData.presentThana || '',
+      presentPostCode: formData.presentPostCode || '',
+      sameAsPresentAddress: formData.sameAsPresentAddress || false,
+      permanentAddress: formData.permanentAddress || '',
+      permanentDivision: formData.permanentDivision || '',
+      permanentDistrict: formData.permanentDistrict || '',
+      permanentThana: formData.permanentThana || '',
+      permanentPostCode: formData.permanentPostCode || '',
+      
+      // Identification
+      idType: formData.idType || '',
+      idNumber: formData.idNumber || '',
+      idValidityDate: formData.idValidityDate || '',
+      tinNumber: formData.tinNumber || '',
+      
+      // Introducer
+      introducerName: formData.introducerName || '',
+      introducerAccountNo: formData.introducerAccountNo || '',
+      introducerAgencyName: formData.introducerAgencyName || '',
+      
+      // Merchant Config
+      merchantType: formData.merchantType || '',
+      merchantAggregator: formData.merchantAggregator || '',
+      merchantCategory: formData.merchantCategory || '',
+      merchantBusinessCategory: formData.merchantBusinessCategory || '',
+      categoryCode: formData.categoryCode || '',
+      shopName: formData.shopName || '',
+          selectedPaymentServices: formData.selectedPaymentServices || [],
+  selectedSettlements: formData.selectedSettlements || [],
+  showBankSettlement: formData.showBankSettlement || false,
+  showAutoSettlement: formData.showAutoSettlement || false,  // Make sure this is included
+      
+      // Settlement
+      settlementRate: formData.settlementRate || '',
+      settlementPeriod: formData.settlementPeriod || '',
+      settlementRange: formData.settlementRange || '',
+      settlementHour: formData.settlementHour || '',
+      settlementMinute: formData.settlementMinute || '',
+      autoSettlementBank: formData.autoSettlementBank || '',
+    };
+    
+    console.log('📋 Pre-validation data captured:', {
+      hasWallet: !!preValidationData.walletNumber,
+      isWalletValid: preValidationData.isWalletValid,
+      hasNid: !!preValidationData.nidNumber,
+      isNidValid: preValidationData.isNidValid,
+      hasProfile: !!preValidationData.profilePhoto,
+      isProfilePhotoTaken: preValidationData.isProfilePhotoTaken,
+      isFaceMatchDone: preValidationData.isFaceMatchDone,
+      applicantName: preValidationData.applicantName,
+      businessName: preValidationData.merchantDisplayNameEn
+    });
+    
+    const draftId = currentDraftId || Date.now().toString();
+    console.log(`📌 Draft ID: ${draftId}`);
+    
+    const savedId = await DraftService.saveDraft(
+      draftId,
+      formData,
+      preValidationData,
+      currentMainStep,
+      bankAccounts,
+      nominees,
+      uploadedDocs
+    );
+    
+    if (savedId) {
+      setCurrentDraftId(savedId);
+      console.log('✅ Draft saved successfully - ID:', savedId);
+      Alert.alert('Success', 'Draft saved successfully!');
+      return true;
+    }
+    return false;
+  } catch (error) {
+    console.error('❌ Error saving draft:', error);
+    return false;
+  }
+};
+  
+  // Load draft from params
+  useEffect(() => {
+    const loadDraftFromParams = async () => {
+      const draftId = params.draftId;
+      console.log('📥 Loading draft from params - draftId:', draftId);
+      
+      if (draftId) {
+        console.log('🔄 Loading draft...');
+        const draft = await DraftService.loadDraft(draftId);
+        
+        if (draft) {
+          console.log('✅ Draft loaded successfully:', {
+            id: draft.id,
+            businessName: draft.businessName,
+            currentStep: draft.currentStep,
+            progress: draft.progress
+          });
+          
+          // Restore form data
+          setFormData(draft.formData);
+          setBankAccounts(draft.bankAccounts || []);
+          setNominees(draft.nominees || []);
+          setUploadedDocs(draft.uploadedDocs || []);
+          setCurrentMainStep(draft.currentStep);
+          setCurrentDraftId(draft.id);
+          
+          // ADD THIS - Restore merchant config selections
+if (draft.formData) {
+  // Restore merchant config selections
+  if (draft.formData.selectedPaymentServices) {
+    console.log('📋 Restoring selectedPaymentServices:', draft.formData.selectedPaymentServices);
+  }
+  if (draft.formData.selectedSettlements) {
+    console.log('📋 Restoring selectedSettlements:', draft.formData.selectedSettlements);
+  }
+  if (draft.formData.showBankSettlement !== undefined) {
+    console.log('📋 Restoring showBankSettlement:', draft.formData.showBankSettlement);
+  }
+  if (draft.formData.showAutoSettlement !== undefined) {
+    console.log('📋 Restoring showAutoSettlement:', draft.formData.showAutoSettlement);
+  }
+}
+
+          // Restore pre-validation data
+          if (draft.preValidationData) {
+            console.log('📋 Restoring pre-validation data...');
+            setIsWalletValid(draft.preValidationData.isWalletValid || false);
+            setIsNidValid(draft.preValidationData.isNidValid || false);
+            setIsProfilePhotoTaken(draft.preValidationData.isProfilePhotoTaken || false);
+            setIsFaceMatchDone(draft.preValidationData.isFaceMatchDone || false);
+            setEnteredNid(draft.preValidationData.enteredNid || '');
+            setNidFrontImage(draft.preValidationData.nidFrontImage || null);
+            setNidBackImage(draft.preValidationData.nidBackImage || null);
+            setProfilePhoto(draft.preValidationData.profilePhoto || null);
+            updateForm('profilePhoto', draft.preValidationData.profilePhoto || null);
+  updateForm('faceImages', draft.preValidationData.faceImages || []);
+  updateForm('faceMatchPercentage', draft.preValidationData.faceMatchPercentage || 98.45);
+            setIsPreValidationComplete(draft.preValidationData.isPreValidationComplete || false);
+          }
+          
+          Alert.alert('Success', 'Draft loaded successfully!');
+        } else {
+          console.log('❌ No draft found for ID:', draftId);
+        }
+      } else {
+        console.log('📝 No draft ID in params, starting new application');
+      }
+    };
+    
+    loadDraftFromParams();
+  }, [params.draftId]);
+  
+  const handleFaceMatchComplete = (images) => {
+    console.log('✅ Face match completed - Images count:', images.length);
+    updateForm('faceImages', images);
+    setIsFaceMatchDone(true);
+    setShowFaceMatch(false);
+    Alert.alert('Success', 'Face verification completed successfully!');
+  };
+  
+  const handleFinalSubmit = () => {
+    console.log('📋 Final submit button clicked');
+    setShowConfirmModal(true);
+  };
+  
+  const confirmSubmit = async () => {
+    console.log('🚀 Confirming submission...');
+    showLoading('Submitting merchant application...');
+    
+    // Clear draft after successful submission
+    if (currentDraftId) {
+      console.log('🗑️ Clearing draft after submission - ID:', currentDraftId);
+      await DraftService.deleteDraft(currentDraftId);
+    }
+    
+    setTimeout(() => {
+      hideLoading();
+      console.log('✅ Merchant application submitted successfully!');
+      Alert.alert('Success', 'Merchant application submitted successfully!', [
+        { text: 'OK', onPress: () => router.replace('/Dashboard') }
+      ]);
+    }, 2000);
+  };
+  
+  // Auto-scroll to active step
+  const scrollToActiveStep = (stepId) => {
+    console.log('📜 Scrolling to step:', stepId);
+    setTimeout(() => {
+      if (stepsScrollRef.current) {
+        if (stepRefs.current[stepId]) {
+          stepRefs.current[stepId].measureLayout(
+            stepsScrollRef.current,
+            (x, y) => {
+              const screenWidth = 350;
+              const stepWidth = 55;
+              const offset = x - (screenWidth / 2) + (stepWidth / 2);
+              stepsScrollRef.current.scrollTo({ 
+                x: Math.max(0, offset), 
+                animated: true 
+              });
+            },
+            () => {
+              const stepIndex = stepId - 1;
+              const stepWidth = 55;
+              const screenWidth = 350;
+              const offset = (stepIndex * stepWidth) - (screenWidth / 2) + (stepWidth / 2);
+              stepsScrollRef.current.scrollTo({ 
+                x: Math.max(0, offset), 
+                animated: true 
+              });
+            }
+          );
+        } else {
+          const stepIndex = stepId - 1;
+          const stepWidth = 55;
+          const screenWidth = 350;
+          const offset = (stepIndex * stepWidth) - (screenWidth / 2) + (stepWidth / 2);
+          stepsScrollRef.current.scrollTo({ 
+            x: Math.max(0, offset), 
+            animated: true 
+          });
+        }
+      }
+    }, 200);
+  };
+  
+  // Auto-scroll when current step changes
+  useEffect(() => {
+    if (isPreValidationComplete) {
+      console.log('🔄 Step changed to:', currentMainStep);
+      scrollToActiveStep(currentMainStep);
+    }
+  }, [currentMainStep, isPreValidationComplete]);
+  
+  // Handle step change
+  const handleStepChange = (stepId) => {
+    console.log('👆 Manual step change to:', stepId);
+    setCurrentMainStep(stepId);
+    setTimeout(() => {
+      scrollToActiveStep(stepId);
+    }, 100);
+  };
+  
+  const renderConfirmModal = () => (
+    <Modal visible={showConfirmModal} transparent animationType="fade">
+      <BlurView 
+        intensity={isDarkMode ? 60 : 80} 
+        tint={isDarkMode ? 'dark' : 'light'} 
+        style={styles.blurOverlay}
+      >
+        <Pressable style={styles.modalCloseArea} onPress={() => setShowConfirmModal(false)} />
+        <View style={[styles.confirmModalContainer, { backgroundColor: cardColor }]}>
+          <View style={styles.confirmModalIcon}>
+            <Ionicons name="alert-circle-outline" size={60} color={primaryColor} />
+          </View>
+          <Text style={[styles.confirmModalTitle, { color: textColor }]}>Confirm Submission</Text>
+          <Text style={[styles.confirmModalMessage, { color: textSecondaryColor }]}>
+            Are you sure you want to submit this merchant application?
+          </Text>
+          <View style={styles.confirmModalButtons}>
+            <Pressable 
+              onPress={() => setShowConfirmModal(false)} 
+              style={({ pressed }) => [
+                styles.confirmCancelBtn, 
+                { borderColor: borderColor },
+                pressed && styles.buttonPressed
+              ]}
+            >
+              <Text style={[styles.confirmCancelBtnText, { color: textColor }]}>Cancel</Text>
+            </Pressable>
+            <Pressable 
+              onPress={() => { setShowConfirmModal(false); confirmSubmit(); }} 
+              style={({ pressed }) => [
+                styles.confirmSubmitBtn, 
+                { backgroundColor: primaryColor },
+                pressed && styles.buttonPressed
+              ]}
+            >
+              <Text style={styles.confirmSubmitBtnText}>Submit</Text>
+            </Pressable>
+          </View>
+        </View>
+      </BlurView>
+    </Modal>
+  );
+  
+  const renderDropdownModal = () => {
+    const filteredOptions = dropdownOptions.filter(opt => 
+      opt && opt.toLowerCase && opt.toLowerCase().includes((searchQuery || '').toLowerCase())
+    );
+    
+    const getCurrentSelectedValue = () => {
+      if (dropdownTarget && dropdownTarget.startsWith('docType_')) {
+        const docId = dropdownTarget.split('_')[1];
+        const doc = uploadedDocs.find(d => d.id === docId);
+        return doc?.type || '';
+      } else if (dropdownTarget === 'documentType') {
+        return selectedDocType;
+      } else {
+        return formData[dropdownTarget] || '';
+      }
+    };
+    
+    const currentSelectedValue = getCurrentSelectedValue();
+    
+    return (
+      <Modal visible={showDropdown} transparent animationType="fade" onRequestClose={() => setShowDropdown(false)}>
+        <BlurView 
+          intensity={isDarkMode ? 60 : 80} 
+          tint={isDarkMode ? 'dark' : 'light'} 
+          style={styles.blurOverlay}
+        >
+          <Pressable 
+            style={styles.modalCloseArea} 
+            onPress={() => { 
+              setSearchQuery(''); 
+              setShowDropdown(false); 
+            }} 
+          />
+          <View style={[styles.modalContent, { backgroundColor: cardColor }]}>
+            <View style={styles.modalHeader}>
+              <Text style={[styles.modalTitle, { color: textColor }]}>Select Option</Text>
+              <Pressable onPress={() => setShowDropdown(false)} style={styles.modalCloseButton}>
+                <Ionicons name="close" size={24} color={textSecondaryColor} />
+              </Pressable>
+            </View>
+            
+            <View style={[styles.searchWrapper, { borderColor: borderColor, backgroundColor: inputBgColor }]}>
+              <Ionicons name="search" size={20} color={textSecondaryColor} style={styles.searchIcon} />
+              <TextInput
+                style={[styles.searchInput, { color: textColor }]}
+                placeholder="Search..."
+                placeholderTextColor={textSecondaryColor}
+                value={searchQuery}
+                onChangeText={setSearchQuery}
+                autoCapitalize="none"
+              />
+              {searchQuery.length > 0 && (
+                <Pressable onPress={() => setSearchQuery('')}>
+                  <Ionicons name="close-circle" size={20} color={textSecondaryColor} />
+                </Pressable>
+              )}
+            </View>
+            
+            <ScrollView 
+              style={styles.modalOptionsList} 
+              showsVerticalScrollIndicator={true}
+              keyboardShouldPersistTaps="handled"
+            >
+              {filteredOptions.length === 0 ? (
+                <View style={styles.noResultsContainer}>
+                  <Ionicons name="search-outline" size={40} color={textSecondaryColor} />
+                  <Text style={[styles.noResultsText, { color: textSecondaryColor }]}>No options found</Text>
+                </View>
+              ) : (
+                filteredOptions.map((opt, index) => {
+                  const isSelected = opt === currentSelectedValue;
+                  return (
+                    <Pressable 
+                      key={index} 
+                      style={({ pressed }) => [
+                        styles.modalOption, 
+                        { borderBottomColor: borderColor },
+                        pressed && styles.modalOptionPressed,
+                        isSelected && { backgroundColor: primaryColor + '15' }
+                      ]} 
+                      onPress={() => { 
+                        if (dropdownTarget === '__callback__') {
+                          if (window._dropdownCallback) {
+                            window._dropdownCallback(opt);
+                            window._dropdownCallback = null;
+                          }
+                        } else if (dropdownTarget && dropdownTarget.startsWith('docType_')) { 
+                          const docId = dropdownTarget.split('_')[1]; 
+                          updateDocType(docId, opt); 
+                        } else if (dropdownTarget === 'documentType') {
+                          setSelectedDocType(opt);
+                        } else {
+                          updateForm(dropdownTarget, opt); 
+                        } 
+                        setSearchQuery('');
+                        setShowDropdown(false);
+                      }}
+                    >
+                      <Text style={[
+                        styles.modalOptionText, 
+                        { color: isSelected ? primaryColor : textColor },
+                        isSelected && { fontWeight: '600' }
+                      ]}>
+                        {opt}
+                      </Text>
+                      {isSelected && (
+                        <Ionicons name="checkmark-circle" size={20} color={primaryColor} style={styles.modalOptionCheck} />
+                      )}
+                    </Pressable>
+                  );
+                })
+              )}
+            </ScrollView>
+          </View>
+        </BlurView>
+      </Modal>
+    );
+  };
+  
+  // Main Steps Configuration
+  const mainSteps = [
+    { id: 1, title: 'Account', component: Step1_AccountInfo },
+    { id: 2, title: 'Reg Addr', component: Step2_RegisteredAddress },
+    { id: 3, title: 'Bus Addr', component: Step3_BusinessAddress },
+    { id: 4, title: 'Bank', component: Step4_BankInfo },
+    { id: 5, title: 'Introducer', component: Step5_IntroducerInfo },
+    { id: 6, title: 'Nominee', component: Step6_NomineeInfo },
+    { id: 7, title: 'Personal', component: Step7_PersonalInfo },
+    { id: 8, title: 'Present', component: Step8_PresentAddress },
+    { id: 9, title: 'Permanent', component: Step9_PermanentAddress },
+    { id: 10, title: 'ID', component: Step10_Identification },
+    { id: 11, title: 'Docs', component: Step11_Documents },
+    { id: 12, title: 'Config', component: Step12_MerchantConfig },
+    { id: 13, title: 'Summary', component: Step13_Summary }
+  ];
+  
+  const saveDraftAndNext = async () => {
+    console.log('💾 Save & Next button clicked');
+    const saved = await saveCurrentDraft();
+    if (saved) {
+      console.log('✅ Draft saved, moving to next step');
+      nextMainStep();
+    } else {
+      console.log('⚠️ Draft save failed, but continuing anyway');
+      nextMainStep();
+    }
+  };
+  
+  const nextMainStep = () => { 
+    if (currentMainStep < mainSteps.length) {
+      const newStep = currentMainStep + 1;
+      console.log('➡️ Moving to step:', newStep);
+      setCurrentMainStep(newStep);
+      setTimeout(() => {
+        scrollToActiveStep(newStep);
+      }, 100);
+    }
+  };
+  
+  const prevMainStep = () => { 
+    if (currentMainStep > 1) {
+      const newStep = currentMainStep - 1;
+      console.log('⬅️ Moving back to step:', newStep);
+      setCurrentMainStep(newStep);
+      setTimeout(() => {
+        scrollToActiveStep(newStep);
+      }, 100);
+    }
+  };
+  
+  const CurrentStepComponent = mainSteps[currentMainStep - 1]?.component;
+  
+  // Shared props for main steps
+  const mainStepProps = {
+    formData,
+    updateForm,
+    bankAccounts,
+    setBankAccounts,
+    currentBankAccount,
+    setCurrentBankAccount,
+    nominees,
+    setNominees,
+    currentNominee,
+    setCurrentNominee,
+    selectedDocType,
+    setSelectedDocType,
+    uploadedDocs,
+    setUploadedDocs,
+    uploadingDoc,
+    setUploadingDoc,
+    showGenericDropdown,
+    removeDocument,
+    updateDocType,
+    setDatePickerField,
+    setShowDatePicker,
+    primaryColor,
+    primaryDarkColor,
+    textColor,
+    textSecondaryColor,
+    borderColor,
+    inputBgColor,
+    cardColor,
+    backgroundSecondaryColor,
+    isDarkMode,
+  };
+  
+  // Pre-validation props
+  const preValidationProps = {
+    formData,
+    updateForm,
+    isWalletValid,
+    setIsWalletValid,
+    isNidValid,
+    setIsNidValid,
+    isProfilePhotoTaken,
+    setIsProfilePhotoTaken,
+    isFaceMatchDone,
+    setIsFaceMatchDone,
+    nidFrontImage,
+    setNidFrontImage,
+    nidBackImage,
+    setNidBackImage,
+    enteredNid,
+    setEnteredNid,
+    profilePhoto,
+    setProfilePhoto,
+    setShowFaceMatch,
+    showGenericDropdown,
+    setDatePickerField,
+    setShowDatePicker,
+    onComplete: () => {
+      console.log('✅ Pre-validation completed');
+      setIsPreValidationComplete(true);
+    },
+    primaryColor,
+    primaryDarkColor,
+    textColor,
+    textSecondaryColor,
+    borderColor,
+    inputBgColor,
+    isDarkMode,
+  };
+  
+  if (showFaceMatch) {
+    return <FaceMatch onComplete={handleFaceMatchComplete} onClose={() => setShowFaceMatch(false)} />;
+  }
+  
+  if (!isPreValidationComplete) {
+    console.log('📍 Rendering Pre-validation Step');
+    return (
+      <View style={[styles.container, { backgroundColor: backgroundColor }]}>
+        <Navbar title="New Merchant" showBack={true} />
+        <View style={{ flex: 1 }}>
+          <PreValidationStep {...preValidationProps} />
+        </View>
+        <BottomNavbar />
+        
+        <CustomDatePicker 
+          visible={showDatePicker} 
+          onClose={() => setShowDatePicker(false)} 
+          onDateSelect={(date) => { 
+            console.log('📅 Date selected:', date);
+            updateForm(datePickerField, date); 
+            setShowDatePicker(false); 
+          }} 
+          theme={theme} 
+          isDarkMode={isDarkMode} 
+        />
+        
+        {renderDropdownModal()}
+      </View>
+    );
+  }
+  
+  console.log('📍 Rendering Main Application - Step:', currentMainStep);
+  
+  return (
+    <View style={[styles.container, { backgroundColor: backgroundColor }]}>
+      <Navbar title="Merchant Application" showBack={true} />
+      
+      {/* Progress Bar */}
+      <View style={[styles.progressContainer, { backgroundColor: borderColor }]}>
+        <LinearGradient colors={[primaryColor, primaryDarkColor]} style={[styles.progressFill, { width: `${(currentMainStep / mainSteps.length) * 100}%` }]} />
+      </View>
+      
+      {/* Step Indicators with Auto-scroll */}
+      <View style={[styles.stepsWrapper, { backgroundColor: cardColor, borderBottomColor: borderColor }]}>
+        <ScrollView 
+          ref={stepsScrollRef}
+          horizontal 
+          showsHorizontalScrollIndicator={false} 
+          contentContainerStyle={styles.stepsScrollContent}
+        >
+          {mainSteps.map((step) => (
+            <Pressable 
+              key={step.id} 
+              style={styles.stepIndicator} 
+              onPress={() => handleStepChange(step.id)}
+            >
+              <View 
+                ref={ref => stepRefs.current[step.id] = ref}
+                collapsable={false}
+                style={[
+                  styles.stepCircle, 
+                  { backgroundColor: currentMainStep >= step.id ? primaryColor : borderColor }
+                ]}
+              >
+                <Text style={[styles.stepNumber, currentMainStep >= step.id && styles.stepNumberActive]}>
+                  {step.id}
+                </Text>
+              </View>
+              <Text style={[styles.stepLabel, { color: currentMainStep >= step.id ? primaryColor : textSecondaryColor }]}>
+                {step.title}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </View>
+      
+      {/* Main Content */}
+      <ScrollView 
+        showsVerticalScrollIndicator={false} 
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={styles.content}>
+          <CurrentStepComponent {...mainStepProps} />
+        </View>
+      </ScrollView>
+      
+      {/* Navigation Buttons */}
+      <View style={[styles.navigationButtons, { backgroundColor: cardColor, borderTopColor: borderColor }]}>
+        {/* Cancel Button */}
+        <Pressable 
+          onPress={() => {
+            console.log('❌ Cancel button clicked');
+            router.back();
+          }} 
+          style={({ pressed }) => [
+            styles.cancelBtn,
+            { borderColor: borderColor },
+            pressed && styles.buttonPressed
+          ]}
+        >
+          <Ionicons name="close-outline" size={18} color={textSecondaryColor} />
+          <Text style={[styles.cancelBtnText, { color: textSecondaryColor }]}>Cancel</Text>
+        </Pressable>
+        
+        {/* Back Button (conditional) */}
+        {currentMainStep > 1 && (
+          <Pressable 
+            onPress={prevMainStep} 
+            style={({ pressed }) => [
+              styles.backBtn,
+              { backgroundColor: backgroundSecondaryColor },
+              pressed && styles.buttonPressed
+            ]}
+          >
+            <Ionicons name="chevron-back" size={18} color={textColor} />
+            <Text style={[styles.backBtnText, { color: textColor }]}>Back</Text>
+          </Pressable>
+        )}
+        
+        {/* Save & Next Button */}
+        <Pressable 
+          onPress={currentMainStep === mainSteps.length ? handleFinalSubmit : saveDraftAndNext} 
+          style={styles.saveNextWrapper}
+        >
+          <LinearGradient 
+            colors={[primaryColor, primaryDarkColor]} 
+            style={styles.saveNextBtn}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+          >
+            <Ionicons name="save-outline" size={16} color="#fff" />
+            <Text style={styles.saveNextBtnText}>
+              {currentMainStep === mainSteps.length ? 'Submit' : 'Save & Next'}
+            </Text>
+            <Ionicons name={currentMainStep === mainSteps.length ? "checkmark-outline" : "arrow-forward"} size={16} color="#fff" />
+          </LinearGradient>
+        </Pressable>
+      </View>
+      
+      <BottomNavbar />
+      
+      {renderConfirmModal()}
+      {renderDropdownModal()}
+      
+      <CustomDatePicker 
+        visible={showDatePicker} 
+        onClose={() => setShowDatePicker(false)} 
+        onDateSelect={(date) => { 
+          console.log('📅 Date selected:', date);
+          updateForm(datePickerField, date); 
+          setShowDatePicker(false); 
+        }} 
+        theme={theme} 
+        isDarkMode={isDarkMode} 
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  scrollContent: { 
+    flexGrow: 1,
+    paddingBottom: 20 
+  },
+  content: { 
+    paddingHorizontal: 20, 
+    paddingTop: 16, 
+    paddingBottom: 80 
+  },
+  
+  // Progress Bar
+  progressContainer: { 
+    height: 4 
+  },
+  progressFill: { 
+    height: '100%' 
+  },
+  
+  // Step Indicators
+  stepsWrapper: { 
+    borderBottomWidth: 1,
+    backgroundColor: '#fff',
+  },
+  stepsScrollContent: { 
+    paddingHorizontal: 12, 
+    paddingVertical: 12 
+  },
+  stepIndicator: { 
+    alignItems: 'center', 
+    marginHorizontal: 6, 
+    minWidth: 55 
+  },
+  stepCircle: { 
+    width: 34, 
+    height: 34, 
+    borderRadius: 17, 
+    justifyContent: 'center', 
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  stepNumber: { 
+    fontSize: 13, 
+    fontWeight: '700', 
+    color: '#fff' 
+  },
+  stepNumberActive: { 
+    color: '#fff' 
+  },
+  stepLabel: { 
+    fontSize: 9, 
+    marginTop: 6, 
+    fontWeight: '500',
+    textAlign: 'center',
+  },
+  
+  // Navigation Buttons
+  navigationButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    gap: 8,
+    borderTopWidth: 1,
+  },
+  cancelBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    gap: 6,
+    minWidth: 80,
+  },
+  cancelBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  backBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    gap: 6,
+    minWidth: 80,
+  },
+  backBtnText: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  saveNextWrapper: {
+    flex: 1,
+  },
+  saveNextBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 10,
+    borderRadius: 10,
+    gap: 8,
+    minWidth: 130,
+  },
+  saveNextBtnText: {
+    color: '#fff',
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  buttonPressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.97 }],
+  },
+  
+  // Modal Styles
+  blurOverlay: { 
+    flex: 1, 
+    justifyContent: 'center', 
+    alignItems: 'center',
+    backgroundColor: 'rgba(0,0,0,0.2)',
+  },
+  modalCloseArea: { 
+    position: 'absolute', 
+    top: 0, 
+    left: 0, 
+    right: 0, 
+    bottom: 0 
+  },
+  modalContent: { 
+    borderRadius: 24, 
+    padding: 20, 
+    width: '85%', 
+    maxHeight: '75%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.25,
+    shadowRadius: 20,
+    elevation: 10,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#e0e0e0',
+  },
+  modalCloseButton: {
+    padding: 4,
+  },
+  modalTitle: { 
+    fontSize: 18, 
+    fontWeight: '700', 
+    textAlign: 'center',
+    flex: 1,
+  },
+  searchWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    marginBottom: 16,
+    height: 48,
+  },
+  searchIcon: {
+    marginRight: 8,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 15,
+    paddingVertical: 0,
+  },
+  modalOptionsList: { 
+    maxHeight: 400,
+  },
+  noResultsContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+  },
+  noResultsText: {
+    fontSize: 14,
+    marginTop: 12,
+  },
+  modalOption: { 
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 14, 
+    paddingHorizontal: 8,
+    borderBottomWidth: 0.5,
+  },
+  modalOptionPressed: {
+    backgroundColor: 'rgba(0,0,0,0.05)',
+  },
+  modalOptionText: { 
+    fontSize: 15,
+    flex: 1,
+  },
+  modalOptionCheck: {
+    marginLeft: 8,
+  },
+  
+  // Confirm Modal
+  confirmModalContainer: { 
+    width: '85%', 
+    borderRadius: 28, 
+    padding: 24, 
+    alignItems: 'center', 
+    shadowColor: '#000', 
+    shadowOffset: { width: 0, height: 10 }, 
+    shadowOpacity: 0.25, 
+    shadowRadius: 20, 
+    elevation: 10 
+  },
+  confirmModalIcon: { 
+    marginBottom: 20,
+    width: 70,
+    height: 70,
+    borderRadius: 35,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmModalTitle: { 
+    fontSize: 22, 
+    fontWeight: '800', 
+    marginBottom: 12, 
+    textAlign: 'center' 
+  },
+  confirmModalMessage: { 
+    fontSize: 14, 
+    textAlign: 'center', 
+    marginBottom: 24, 
+    lineHeight: 20 
+  },
+  confirmModalButtons: { 
+    flexDirection: 'row', 
+    gap: 12, 
+    width: '100%' 
+  },
+  confirmCancelBtn: { 
+    flex: 1, 
+    paddingVertical: 14, 
+    borderRadius: 14, 
+    alignItems: 'center', 
+    borderWidth: 1 
+  },
+  confirmCancelBtnText: { 
+    fontSize: 16, 
+    fontWeight: '600' 
+  },
+  confirmSubmitBtn: { 
+    flex: 1, 
+    paddingVertical: 14, 
+    borderRadius: 14, 
+    alignItems: 'center' 
+  },
+  confirmSubmitBtnText: { 
+    color: '#fff', 
+    fontSize: 16, 
+    fontWeight: '700' 
+  },
+});
+
+
+---------
+
+// services/ConnectionApi.js
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const API_BASE_URL = 'http://167.88.38.114:5002/api';
+
+const ConnectionApi = {
+  login: async (email, password) => {
+    try {
+      console.log('📡 LOGIN REQUEST:');
+      console.log('   URL:', `${API_BASE_URL}/users/login`);
+      console.log('   Email:', email);
+      
+      const response = await fetch(`${API_BASE_URL}/users/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({ email, password }),
+      });
+      
+      console.log('📥 LOGIN RESPONSE:');
+      console.log('   Status:', response.status);
+      
+      const data = await response.json();
+      console.log('   Success:', data.success);
+      
+      if (data.success) {
+        console.log('   Token received, storing...');
+        await AsyncStorage.setItem('userToken', data.data.token);
+        await AsyncStorage.setItem('userData', JSON.stringify(data.data.user));
+        console.log('✅ Login successful for:', data.data.user.email);
+        return { success: true, user: data.data.user, token: data.data.token };
+      } else {
+        console.log('❌ Login failed:', data.message);
+        return { success: false, message: data.message };
+      }
+    } catch (error) {
+      console.error('❌ LOGIN ERROR:', error);
+      return { success: false, message: 'Network error. Please check connection.' };
+    }
+  },
+
+  getCurrentUser: async () => {
+    try {
+      const userData = await AsyncStorage.getItem('userData');
+      console.log('📱 Get current user:', userData ? 'Found' : 'Not found');
+      return userData ? JSON.parse(userData) : null;
+    } catch (error) {
+      console.error('Error getting user:', error);
+      return null;
+    }
+  },
+
+  logout: async () => {
+    console.log('========================================');
+    console.log('🔓 LOGOUT REQUEST STARTED');
+    
+    try {
+      const token = await AsyncStorage.getItem('userToken');
+      console.log('   Token found:', token ? 'Yes' : 'No');
+      
+      if (token) {
+        console.log('   Calling backend logout API...');
+        const response = await fetch(`${API_BASE_URL}/users/logout`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+        });
+        
+        const data = await response.json();
+        console.log('   Backend response:', data.success ? 'Success' : 'Failed');
+        console.log('   Message:', data.message);
+      } else {
+        console.log('   No token found, skipping backend call');
+      }
+      
+      console.log('   Clearing local storage...');
+      await AsyncStorage.removeItem('userToken');
+      await AsyncStorage.removeItem('userData');
+      
+      console.log('✅ LOGOUT COMPLETE - User logged out successfully');
+      console.log('========================================\n');
+      
+    } catch (error) {
+      console.error('❌ LOGOUT ERROR:', error);
+      console.log('   Still clearing local storage...');
+      await AsyncStorage.removeItem('userToken');
+      await AsyncStorage.removeItem('userData');
+      console.log('✅ Local storage cleared despite error');
+      console.log('========================================\n');
+    }
+  },
+};
+
+export default ConnectionApi;
+
+
+give me full a to z code, also make sure consol log and application log line will be in details all sections
+
+
+
+
+----------------------------------------------------------------------- 2:11:23/01/2026
+
+
+// constants/LoadingContext.js - Full Updated Code
+import React, { createContext, useContext, useState, useRef } from 'react';
+import { View, StyleSheet, Modal, Animated, Easing, Text, Image } from 'react-native';
+import { BlurView } from 'expo-blur';
+import { useTheme } from './ThemeContext';
+
+const LoadingContext = createContext();
+
+export function useLoading() {
+  const context = useContext(LoadingContext);
+  if (!context) {
+    throw new Error('useLoading must be used within LoadingProvider');
+  }
+  return context;
+}
+
+export function LoadingProvider({ children }) {
+  const { theme, isDarkMode } = useTheme();
+  const [visible, setVisible] = useState(false);
+  const [message, setMessage] = useState('Loading...');
+  const spinAnim = useRef(new Animated.Value(0)).current;
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const pulseAnim = useRef(new Animated.Value(1)).current;
+
+  const showLoading = (msg = 'Loading...') => {
+    setMessage(msg);
+    setVisible(true);
+    
+    // Start animations
+    Animated.loop(
+      Animated.timing(spinAnim, {
+        toValue: 1,
+        duration: 1200,
+        useNativeDriver: true,
+        easing: Easing.linear,
+      })
+    ).start();
+
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 300,
+      useNativeDriver: true,
+    }).start();
+
+    Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1.05,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 1000,
+          useNativeDriver: true,
+        }),
+      ])
+    ).start();
+  };
+
+  const hideLoading = () => {
+    setVisible(false);
+    spinAnim.setValue(0);
+    fadeAnim.setValue(0);
+    pulseAnim.setValue(1);
+  };
+
+  const spin = spinAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
+
+  return (
+    <LoadingContext.Provider value={{ showLoading, hideLoading, isLoading: visible }}>
+      {children}
+      
+      {/* Global Loading Overlay */}
+      <Modal
+        transparent={true}
+        animationType="fade"
+        visible={visible}
+        statusBarTranslucent={true}
+      >
+        <View style={styles.overlay}>
+          <BlurView 
+            intensity={isDarkMode ? 30 : 40} 
+            tint={isDarkMode ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFillObject}
+          />
+          <View style={[styles.darkOverlay, { backgroundColor: isDarkMode ? 'rgba(0,0,0,0.6)' : 'rgba(0,0,0,0.3)' }]} />
+          
+          <Animated.View style={[styles.content, { opacity: fadeAnim }]}>
+            <View style={styles.spinnerContainer}>
+              <Animated.View style={[styles.outerRing, { transform: [{ rotate: spin }] }]}>
+                <View style={[styles.ring, { borderTopColor: theme.primary, borderRightColor: theme.primary }]} />
+              </Animated.View>
+              
+              <Animated.View style={[styles.innerRing, { transform: [{ rotate: spin }] }]}>
+                <View style={[styles.innerRingStyle, { borderBottomColor: theme.primary, borderLeftColor: theme.primary }]} />
+              </Animated.View>
+              
+              <Animated.View style={[styles.logoContainer, { transform: [{ scale: pulseAnim }] }]}>
+                <Image
+                  source={require("../assets/logo/LoadingLogo.png")}
+                  style={styles.logo}
+                  resizeMode="contain"
+                />
+              </Animated.View>
+            </View>
+            
+            <Text style={[styles.message, { color: '#fff' }]}>{message}</Text>
+            
+            <View style={styles.dotsContainer}>
+              <View style={[styles.dot, { backgroundColor: theme.primary }]} />
+              <View style={[styles.dot, { backgroundColor: theme.primary }]} />
+              <View style={[styles.dot, { backgroundColor: theme.primary }]} />
+            </View>
+          </Animated.View>
+        </View>
+      </Modal>
+    </LoadingContext.Provider>
+  );
+}
+
+const styles = StyleSheet.create({
+  overlay: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: 'transparent',
+  },
+  darkOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+  },
+  content: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'transparent',
+  },
+  spinnerContainer: {
+    width: 120,
+    height: 120,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  outerRing: {
+    position: 'absolute',
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ring: {
+    width: 110,
+    height: 110,
+    borderRadius: 55,
+    borderWidth: 3,
+    borderBottomColor: 'transparent',
+    borderLeftColor: 'transparent',
+  },
+  innerRing: {
+    position: 'absolute',
+    width: 90,
+    height: 90,
+    borderRadius: 45,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  innerRingStyle: {
+    width: 90,
+    height: 90,
+    borderRadius: 45,
+    borderWidth: 2,
+    borderTopColor: 'transparent',
+    borderRightColor: 'transparent',
+  },
+  logoContainer: {
+    width: 70,
+    height: 70,
+    borderRadius: 35,
+    backgroundColor: 'rgba(255,255,255,0.95)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  logo: {
+    width: 55,
+    height: 55,
+  },
+  message: {
+    marginTop: 25,
+    fontSize: 14,
+    fontWeight: '600',
+    letterSpacing: 1,
+    textShadowColor: 'rgba(0,0,0,0.3)',
+    textShadowOffset: { width: 0, height: 1 },
+    textShadowRadius: 2,
+  },
+  dotsContainer: {
+    flexDirection: 'row',
+    marginTop: 12,
+    gap: 8,
+  },
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    opacity: 0.8,
+  },
+});
+
+---------------------------------------------------------------------------------
+
